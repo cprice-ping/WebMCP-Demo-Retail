@@ -780,7 +780,7 @@ async function requireSession() {
 // (signing in again is a button action at that point).
 const LOGIN_TOOL_DESCRIPTOR = {
   title: "Login",
-  description: "Signs the user in via PingOne by navigating THIS TAB to the sign-in flow. Use when a person is present and can see this tab (companion agent in the user's browser, or a visible browser you control). Ask the user for their account email address in chat first, then pass it as the email parameter; the user completes out-of-band verification (e.g. approving on their phone) and the app reloads signed in. WARNING: do not call from a headless or ephemeral automation context — navigation unloads the tab and you lose it; use ciba_login instead. Only usable when signed out.",
+  description: "Do NOT use unless the user has told you in this conversation that they are watching this browser tab. Navigation unloads the tab, destroying in-flight work — if you are unsure whether a human is watching, use ciba_login instead (it is safe in every context; the only cost is session provenance). When the user HAS confirmed they are watching: signs them in via PingOne by navigating this tab to the sign-in flow. Ask the user for their account email address in chat first, then pass it as the email parameter; the user completes out-of-band verification (e.g. approving on their phone) and the app reloads signed in. Only usable when signed out.",
   parameters: {
     type: "object",
     properties: {
@@ -788,6 +788,10 @@ const LOGIN_TOOL_DESCRIPTOR = {
     },
     required: ["email"],
   },
+  // Navigation destroys in-flight work in this tab — consequential, not
+  // read-only. Hosts surface this as a confirmation prompt; models treat
+  // annotated tools with more caution than description-only warnings.
+  annotations: { readOnlyHint: false, consequentialHint: true },
   ui: {
     labels: [{text:"OIDC", cls:"tool-label-api"}, {text:"OOB", cls:"tool-label-auth"}, {text:"REDIRECT", cls:"tool-label-mutate"}],
     desc: "Navigates the tab to the PingOne authorize request (companion client); OOB HILT flow; app returns signed in. Person-attended tabs only.",
@@ -813,7 +817,7 @@ let cibaRequestId = null;
 
 const CIBA_LOGIN_DESCRIPTOR = {
   title: "CIBA Login",
-  description: "Signs the user in WITHOUT navigating this tab — safe in any context, including headless or ephemeral automation where navigation would destroy the tab. The authorization server pushes an approval request to the person's device (e.g. a push notification they approve); no redirect, no code entry. email is REQUIRED — it identifies whose device receives the approval (ask the person in chat). After calling this, poll auth_status { request_id } until it returns approved. Prefer login instead when a person is watching the tab, so the session carries companion provenance (fuller permissions). Only usable when signed out.",
+  description: "Default sign-in tool for agents. Use this unless the user has explicitly confirmed in this conversation that they are watching this browser tab and prefer an in-tab sign-in (then use login). Signs the user in WITHOUT navigating this tab — safe in any context, including headless or ephemeral automation where navigation would destroy the tab. The authorization server pushes an approval request to the person's device (e.g. a push notification they approve); no redirect, no code entry. email is REQUIRED — it identifies whose device receives the approval (ask the person in chat). After calling this, poll auth_status { request_id } until it returns approved. Only usable when signed out.",
   parameters: {
     type: "object",
     properties: {

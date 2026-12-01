@@ -1,17 +1,17 @@
 {
   "siteLabel": "accessories",
-  "description": "WebMCP Retail demo \u2014 accessories store with PingOne agent authentication (companion + headless modes)",
+  "description": "WebMCP Retail demo — accessories store with PingOne agent authentication (companion + headless modes)",
   "tools": [
     {
       "name": "login",
       "title": "Login",
-      "description": "Signs the user in via PingOne by navigating THIS TAB to the sign-in flow. Use when a person is present and can see this tab (companion agent in the user's browser, or a visible browser you control). Ask the user for their account email address in chat first, then pass it as the email parameter; the user completes out-of-band verification (e.g. approving on their phone) and the app reloads signed in. WARNING: do not call from a headless or ephemeral automation context \u2014 navigation unloads the tab and you lose it; use ciba_login instead. Only usable when signed out.",
+      "description": "Do NOT use unless the user has told you in this conversation that they are watching this browser tab. Navigation unloads the tab, destroying in-flight work — if you are unsure whether a human is watching, use ciba_login instead (it is safe in every context; the only cost is session provenance). When the user HAS confirmed they are watching: signs them in via PingOne by navigating this tab to the sign-in flow. Ask the user for their account email address in chat first, then pass it as the email parameter; the user completes out-of-band verification (e.g. approving on their phone) and the app reloads signed in. Only usable when signed out.",
       "parameters": {
         "type": "object",
         "properties": {
           "email": {
             "type": "string",
-            "description": "The user's email address \u2014 ask the user for it in chat before calling this tool."
+            "description": "The user's email address — ask the user for it in chat before calling this tool."
           }
         },
         "required": [
@@ -20,19 +20,19 @@
       },
       "annotations": {
         "readOnlyHint": false,
-        "consequentialHint": false
+        "consequentialHint": true
       }
     },
     {
       "name": "ciba_login",
       "title": "CIBA Login",
-      "description": "Signs the user in WITHOUT navigating this tab \u2014 safe in any context, including headless or ephemeral automation where navigation would destroy the tab. The authorization server pushes an approval request to the person's device (e.g. a push notification they approve); no redirect, no code entry. email is REQUIRED \u2014 it identifies whose device receives the approval (ask the person in chat). After calling this, poll auth_status { request_id } until it returns approved. Prefer login instead when a person is watching the tab, so the session carries companion provenance (fuller permissions). Only usable when signed out. Requires the backend server.",
+      "description": "Default sign-in tool for agents. Use this unless the user has explicitly confirmed in this conversation that they are watching this browser tab and prefer an in-tab sign-in (then use login). Signs the user in WITHOUT navigating this tab — safe in any context, including headless or ephemeral automation where navigation would destroy the tab. The authorization server pushes an approval request to the person's device (e.g. a push notification they approve); no redirect, no code entry. email is REQUIRED — it identifies whose device receives the approval (ask the person in chat). After calling this, poll auth_status { request_id } until it returns approved. Only usable when signed out.",
       "parameters": {
         "type": "object",
         "properties": {
           "email": {
             "type": "string",
-            "description": "The user's email address \u2014 REQUIRED. Ask the user for it in chat; the approval request is pushed to that person's device."
+            "description": "The user's email address — REQUIRED. Ask the user for it in chat; the approval request is pushed to that person's device."
           }
         },
         "required": [
@@ -47,7 +47,7 @@
     {
       "name": "auth_status",
       "title": "Auth Status",
-      "description": "Without request_id: reports the current tab session ({ signed_in, client_id }). With request_id (from ciba_login): polls the pending CIBA approval \u2014 returns pending (with retry_after), approved (session established), expired, or denied.",
+      "description": "Without request_id: reports the current tab session ({ signed_in, client_id }). With request_id (from ciba_login): polls the pending CIBA approval — returns pending (with retry_after), approved (session established), expired, or denied.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -108,7 +108,7 @@
     {
       "name": "remove_from_cart",
       "title": "Remove from Cart",
-      "description": "Removes a product entirely from the cart by product ID. Dynamically registered \u2014 only available when the cart contains items.",
+      "description": "Removes a product entirely from the cart by product ID. Dynamically registered — only available when the cart contains items.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -126,7 +126,7 @@
     {
       "name": "checkout",
       "title": "Checkout",
-      "description": "POSTs the cart to the checkout API using the user's access_token as a Bearer credential. The host prompts the user for confirmation (consequentialHint) before this tool runs. If the policy requires step-up, the response carries { challenge: \"STEP_UP_REQUIRED\" }: in a redirect-authenticated session the tab navigates to the PingOne verification flow (person approves out-of-band, app reloads, cart restored \u2014 call this tool again); in a CIBA/broker session there is no navigation \u2014 an approval request is pushed to the person's device and you poll auth_status { request_id } until approved, then call this tool again. Dynamically registered \u2014 only available when the cart contains items.",
+      "description": "POSTs the cart to the checkout API using the user's access_token as a Bearer credential. The host prompts the user for confirmation (consequentialHint) before this tool runs. If the policy requires step-up, the response carries { challenge: \"STEP_UP_REQUIRED\" }: in a redirect-authenticated session the tab navigates to the PingOne verification flow (person approves out-of-band, app reloads, cart restored — call this tool again); in a CIBA/broker session there is no navigation — an approval request is pushed to the person's device and you poll auth_status { request_id } until approved, then call this tool again. Dynamically registered — only available when the cart contains items.",
       "parameters": {},
       "annotations": {
         "consequentialHint": true
