@@ -230,15 +230,16 @@ The `id_token` is never sent to a Resource Server. The `access_token` is the ope
 
 ### 1. PingOne Applications
 
-Three OIDC applications in your PingOne environment — one per session entrypoint, so policy can tell them apart:
+Four OIDC applications in your PingOne environment — one per session entrypoint (and one per ceremony type), so policy can always tell them apart:
 
 | Application | Type | Used by | Config |
 |---|---|---|---|
 | Main (public) | SPA | Sign In button | Authorization Code + PKCE (S256), redirect URI `https://<you>.github.io/<repo>/` (+ localhost), scopes `openid profile email`, token auth: none |
 | Companion (public) | SPA | `login` tool | Same shape as main, same redirect URIs; sign-on policy mapped to the OOB HILT DaVinci flow |
 | Headless (confidential) | Service/Web | `ciba_login` tool (via broker) | Token auth: Client Secret Basic; grant: CIBA; flow policy mapped to the push-approval DaVinci flow |
+| Approval (confidential) | Service/Web | checkout HITL ceremonies (via broker) | Token auth: Client Secret Basic; grant: CIBA; flow policy mapped to the Transaction HITL DaVinci flow (Approve/Deny) |
 
-The main and companion clients go in `config.js` (`PINGONE_CLIENT_ID`, `PINGONE_AGENTIC_CLIENT_ID`); the headless client's ID and secret go in the server env (`HEADLESS_CLIENT_ID`, `HEADLESS_CLIENT_SECRET`).
+The main and companion clients go in `config.js` (`PINGONE_CLIENT_ID`, `PINGONE_AGENTIC_CLIENT_ID`); the headless and approval clients' credentials go in the server env (`HEADLESS_CLIENT_ID/SECRET`, `HITL_CLIENT_ID/SECRET`).
 
 ### 2. Configure `config.js`
 
@@ -477,6 +478,18 @@ The headless agentic app must be **confidential** (holds a secret) with:
 - **Flow policy:** mapped to the push-approval DaVinci flow
 
 Credentials are passed via `HEADLESS_CLIENT_ID` / `HEADLESS_CLIENT_SECRET` env vars. The secret only authorizes *initiating* backchannel requests — no token is issued without the person approving the push on their device.
+
+### Approval Application (Mode H — HITL)
+
+A **third confidential CIBA app** whose ceremony is transaction approval, not sign-in:
+
+- **Token endpoint auth method:** Client Secret Basic
+- **Grant type:** CIBA
+- **Flow policy:** mapped to the **Transaction HITL DaVinci flow** (fetch `GET /api/auth/context/${bindingMessage}` → render the server-confirmed order → Approve → Return CIBA Success / Deny → Return CIBA Error)
+
+Credentials are passed via `HITL_CLIENT_ID` / `HITL_CLIENT_SECRET` env vars. When set, checkout `hitl-required` ceremonies run under this client; when unset they fall back to the headless client (acr_values routing via `HITL_ACR_VALUES` is the other alternative — see `server/.env.example`).
+
+**Why a dedicated client:** the ceremony token's `client_id` is the AS-asserted "this token exists because a human approved a transaction" — P1AZ can condition on it anywhere the token is presented, and the Token Inspector reads it the same way. The ceremony token itself never becomes a session Bearer: it stays in the broker as evidence, and only the one-shot, sub-bound receipt (validated against `Request.hitlApproved`) reaches the policy.
 
 ---
 
