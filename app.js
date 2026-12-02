@@ -1276,10 +1276,32 @@ function checkoutHandlerAgent(args) {
               },
             });
           } catch (err) {
-            return { error: `Approval broker unavailable: ${err.message}`, code: "HITL_BROKER_UNAVAILABLE" };
+            // Transient (network/unreachable): the checkout deny still stands
+            // and the ceremony can be retried — but make the retry path
+            // explicit so the agent doesn't just re-call checkout (which
+            // would mint a new deny+code and look like progress).
+            return {
+              error: `Approval broker unavailable: ${err.message}`,
+              code: "HITL_BROKER_UNAVAILABLE",
+              challenge: "HITL_START_FAILED",
+              retryable: true,
+              decision: "pending",
+              detail: "The checkout was denied pending human approval, but the approval service could not be reached. Do NOT call checkout again — it will deny the same way. Report the outage; the human can retry checkout once the approval service is back.",
+            };
           }
           if (start?.error) {
-            return { error: start.error, detail: start.detail, code: start.code ?? "HITL_START_FAILED" };
+            // Determinate failure (flow policy rejected, AS refused the
+            // ceremony): retrying checkout re-runs the same policy and gets
+            // the same deny — frame the loop as closed, not as progress.
+            return {
+              error: start.error,
+              detail: start.detail,
+              code: start.code ?? "HITL_START_FAILED",
+              challenge: "HITL_START_FAILED",
+              retryable: false,
+              decision: "pending",
+              note: "The approval ceremony could not be started. Calling checkout again will produce the same deny — the approval service itself needs fixing. Report the error detail.",
+            };
           }
 
           cibaRequestId = start.request_id;
