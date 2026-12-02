@@ -722,8 +722,12 @@ async function apiRequest(method, path, { body, requiresAuth = false } = {}) {
       throw new Error(msg);
     }
 
-    // For the demo checkout POST there is no real server — simulate a 200
-    if (method === "POST") {
+    // Demo-mode fallback: the standalone Pages demo (no backend deployed)
+    // has no server to answer checkout — simulate a 200 so the demo works.
+    // Scoped to the checkout path ONLY: a blanket POST rule swallows real
+    // server errors (503s from /auth/start became null → TypeError at the
+    // caller). Any other POST failure is a real error — throw it.
+    if (method === "POST" && url.includes("/checkout")) {
       logToolEvent(`[API] No backend at ${url} — returning simulated 200 (demo mode)`, "warn");
       return null; // caller will synthesise the response
     }
@@ -856,8 +860,11 @@ async function cibaLoginHandler(args) {
   } catch (err) {
     return { error: `CIBA broker unavailable: ${err.message}`, code: "BROKER_UNAVAILABLE" };
   }
-  if (start?.error) {
-    return { error: start.error, detail: start.detail, code: start.code ?? "CIBA_START_FAILED" };
+  if (!start || start?.error) {
+    // !start: apiRequest failed in a way that returned no body (should not
+    // happen now the demo-mode null is checkout-scoped, but a null deref
+    // here crashes the tool — fail structured instead).
+    return { error: start?.error ?? "CIBA start returned no response body.", detail: start?.detail, code: "CIBA_START_FAILED" };
   }
 
   cibaRequestId = start.request_id;
@@ -1289,14 +1296,14 @@ function checkoutHandlerAgent(args) {
               detail: "The checkout was denied pending human approval, but the approval service could not be reached. Do NOT call checkout again — it will deny the same way. Report the outage; the human can retry checkout once the approval service is back.",
             };
           }
-          if (start?.error) {
+          if (!start || start?.error) {
             // Determinate failure (flow policy rejected, AS refused the
             // ceremony): retrying checkout re-runs the same policy and gets
             // the same deny — frame the loop as closed, not as progress.
             return {
-              error: start.error,
-              detail: start.detail,
-              code: start.code ?? "HITL_START_FAILED",
+              error: start?.error ?? "Approval service returned no response body.",
+              detail: start?.detail,
+              code: start?.code ?? "HITL_START_FAILED",
               challenge: "HITL_START_FAILED",
               retryable: false,
               decision: "pending",
@@ -1346,10 +1353,10 @@ function checkoutHandlerAgent(args) {
             sessionStorage.removeItem("checkout_retry");
             return { error: `Step-up broker unavailable: ${err.message}`, code: "STEP_UP_BROKER_UNAVAILABLE" };
           }
-          if (start?.error) {
+          if (!start || start?.error) {
             sessionStorage.removeItem("pending_cart");
             sessionStorage.removeItem("checkout_retry");
-            return { error: start.error, detail: start.detail, code: start.code ?? "STEP_UP_START_FAILED" };
+            return { error: start?.error ?? "Step-up service returned no response body.", detail: start?.detail, code: start?.code ?? "STEP_UP_START_FAILED" };
           }
 
           // The pending handle rides the same state as ciba_login —
