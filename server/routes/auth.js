@@ -163,6 +163,17 @@ router.post("/start", async (req, res) => {
       binding_message: stepUpCode || "WebMCP",
     });
 
+    // acr_values selects the DaVinci CIBA flow policy — the alternative to
+    // one-client-per-ceremony: a shared CIBA client routes sign-in vs
+    // approval (vs any future ceremony type) to different flows by acr.
+    // HITL_ACR_VALUES env (e.g. the approval flow policy's ID) applies to
+    // approval-intent requests; CIBA_SIGNIN_ACR_VALUES to sign-in ones.
+    // Leave both unset for the app's default flow policy.
+    const acr = intent === "approval"
+      ? (process.env.HITL_ACR_VALUES || "")
+      : (process.env.CIBA_SIGNIN_ACR_VALUES || "");
+    if (acr) body.set("acr_values", acr);
+
     const resp = await fetch(`${pingOneBase()}/cibaAuthorization`, {
       method: "POST",
       headers: {

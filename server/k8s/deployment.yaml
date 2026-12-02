@@ -39,6 +39,30 @@ spec:
                   name: shopapi-secrets
                   key: HEADLESS_CLIENT_SECRET
                   optional: true
+            - name: HITL_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: shopapi-secrets
+                  key: HITL_CLIENT_ID
+                  optional: true
+            - name: HITL_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: shopapi-secrets
+                  key: HITL_CLIENT_SECRET
+                  optional: true
+            - name: HITL_ACR_VALUES
+              valueFrom:
+                configMapKeyRef:
+                  name: shopapi-config
+                  key: HITL_ACR_VALUES
+                  optional: true
+            - name: CIBA_SIGNIN_ACR_VALUES
+              valueFrom:
+                configMapKeyRef:
+                  name: shopapi-config
+                  key: CIBA_SIGNIN_ACR_VALUES
+                  optional: true
           # Secret env vars — sourced from the Secret
           envFrom:
             - secretRef:
