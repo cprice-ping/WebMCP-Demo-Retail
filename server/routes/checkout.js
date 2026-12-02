@@ -204,17 +204,25 @@ router.post("/", async (req, res) => {
   if (decision.decision !== "PERMIT") {
     const statements = decision.statements ?? [];
 
-    // ── Interactive DENY: policy returned statements with payloads ──
+    // ── Interactive DENY: policy returned actionable statements ─────
     // The statement `code` is the contract between the policy author and this
     // application. The server's job here is only to:
-    //   1. Parse any JSON-string payloads into objects (they arrive serialised)
-    //   2. Forward them to the client as-is (202 so the HTTP client doesn't throw)
+    //   1. Decide which statements are actionable (see hasPayload below)
+    //   2. Parse JSON-string payloads into objects (they arrive serialised)
+    //   3. Forward them to the client as-is (202 so the HTTP client doesn't throw)
     //
-    // The client owns dispatch — if a new statement code appears, add a handler
-    // there; no server change needed. This also maps cleanly to an API Gateway
-    // pattern: the gateway enforces PERMIT/DENY; the client handles step-up UX.
+    // hasPayload: P1AZ emits statements with payload "" when the policy
+    // author didn't fill the payload field — those are still intentional
+    // interactive statements (e.g. hitl-required authored with no payload),
+    // not plain denials. The structural rule: payload PRESENT in any form
+    // (object, non-empty string, boolean) = interactive; undefined/null/"" =
+    // plain DENY. The client owns dispatch — if a new statement code appears,
+    // add a handler there; no server change needed.
+    const hasPayload = (p) =>
+      p !== undefined && p !== null && p !== "" && p !== false;
+
     const interactive = statements
-      .filter(s => s.payload)
+      .filter(s => hasPayload(s.payload))
       .map(s => {
         let payload = s.payload;
         try {
