@@ -938,6 +938,11 @@ async function authStatusHandler(args) {
     if (toolRegistry.auth_status && sessionStorage.getItem("access_token")) {
       unregisterTool("auth_status");
     }
+    // Bind the receipt to the next checkout retry: the page attaches the
+    // code automatically (checkoutPost reads it); the agent sends nothing.
+    if (status.step_up_code) {
+      sessionStorage.setItem("hitl_approval_code", status.step_up_code);
+    }
     logToolEvent(`[checkout] HITL approval granted${status.step_up_code ? ` — code ${status.step_up_code}` : ""}`);
     return {
       status: "approved",
@@ -1167,12 +1172,19 @@ async function checkoutHandler(args, executeOptions) {
     return checkoutHandlerHuman(args, executeOptions);
 }
 
-// Shared first-pass POST used by both paths.
+// Shared checkout POST used by both paths. If an approval receipt was
+// granted for this pending order (HITL ceremony completed via auth_status),
+// its reference code rides along automatically — the agent sends nothing
+// extra; the receipt is bound server-side to this transaction.
 async function checkoutPost(requestBody) {
+    const approvalCode = sessionStorage.getItem("hitl_approval_code");
+    const body = approvalCode
+      ? { ...requestBody, approvalCode }
+      : requestBody;
     let apiResponse;
     try {
       apiResponse = await apiRequest("POST", "/checkout", {
-        body: requestBody,
+        body,
         requiresAuth: true,
       });
     } catch (err) {
@@ -1181,6 +1193,9 @@ async function checkoutPost(requestBody) {
       showOrderDenied(err.message);
       throw err;
     }
+    // The receipt is one-shot — the server consumed it. Clear regardless of
+    // outcome so a subsequent unrelated checkout can't inherit it.
+    sessionStorage.removeItem("hitl_approval_code");
     return apiResponse;
 }
 
