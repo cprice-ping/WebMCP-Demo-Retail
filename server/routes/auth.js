@@ -40,7 +40,7 @@
 
 import { Router } from "express";
 import { randomUUID } from "crypto";
-import { stepUpContexts } from "./checkout.js";
+import { takeStepUpContext, recordApproval } from "../lib/stepup-store.js";
 
 const router = Router();
 
@@ -82,11 +82,25 @@ function headlessClientSecret() {
   return process.env.HEADLESS_CLIENT_SECRET || "";
 }
 
-// Standard OAuth client_secret_basic header for the headless app — used on
-// both /cibaAuthorization and the CIBA /token poll (PingOne requires the same
+// Mode-H (HITL approval) client — a THIRD confidential CIBA app whose flow
+// policy maps to the approve/deny ceremony. Its client_id in the polled
+// token is the AS-asserted statement "this token exists because a human
+// completed an approval ceremony." Optional: when unset, approval intent
+// falls back to the headless client (the flow then decides what to render;
+// the receipt binding below still enforces approval semantics).
+function approvalClientId() {
+  return process.env.HITL_CLIENT_ID || "";
+}
+
+function approvalClientSecret() {
+  return process.env.HITL_CLIENT_SECRET || "";
+}
+
+// Standard OAuth client_secret_basic header — used on both
+// /cibaAuthorization and the CIBA /token poll (PingOne requires the same
 // client auth method throughout the flow).
-function clientAuthHeader() {
-  const cred = Buffer.from(`${headlessClientId()}:${headlessClientSecret()}`).toString("base64");
+function clientAuthHeader(clientId = headlessClientId(), clientSecret = headlessClientSecret()) {
+  const cred = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
   return `Basic ${cred}`;
 }
 
@@ -115,19 +129,30 @@ router.post("/start", async (req, res) => {
   try {
     // PingOne CIBA: the backchannel_authentication_endpoint (discovered as
     // /as/cibaAuthorization — PingFederate uses /bc-authorize, PingOne does
-    // not) uses standard OAuth client auth. The headless app's own
-    // client_secret_basic identifies the CIBA client; no worker token needed.
+    // not) uses standard OAuth client auth. The CIBA client's own
+    // client_secret_basic identifies the client; no worker token needed.
     //
-    // step_up_code (optional): a checkout step-up stashed an authoritative
-    // order summary server-side (routes/checkout.js). CIBA's only display
-    // channel is binding_message (1-8 chars), so the code IS the transaction
-    // pointer — the DaVinci flow fetches the full summary from /context/:code.
+    // intent "approval" (optional): this start is an HITL approval ceremony,
+    // not a sign-in — routed to the dedicated approval client when configured
+    // (HITL_CLIENT_ID/SECRET). The ceremony token stays in the broker as
+    // evidence; it never becomes a session Bearer.
+    //
+    // step_up_code (optional): a checkout step-up/HITL deny stashed an
+    // authoritative order summary server-side (lib/stepup-store.js). CIBA's
+    // only display channel is binding_message (1-8 chars), so the code IS the
+    // transaction pointer — the DaVinci flow fetches the full summary from
+    // /context/:code.
+    const intent = req.body?.intent === "approval" ? "approval" : "signin";
     const stepUpCode = typeof req.body?.step_up_code === "string"
       ? req.body.step_up_code.trim().toUpperCase().slice(0, 8)
       : "";
     if (stepUpCode && !/^[A-Z0-9]{4,8}$/.test(stepUpCode)) {
       return res.status(400).json({ error: "step_up_code must be 4-8 alphanumeric characters." });
     }
+
+    // Client routing: approval intent uses the approval client when present.
+    const clientId  = intent === "approval" && approvalClientId() ? approvalClientId() : headlessClientId();
+    const clientSec = intent === "approval" && approvalClientId() ? approvalClientSecret() : headlessClientSecret();
 
     const body = new URLSearchParams({
       scope:           "openid profile email",
@@ -142,7 +167,7 @@ router.post("/start", async (req, res) => {
       method: "POST",
       headers: {
         "Content-Type":  "application/x-www-form-urlencoded",
-        "Authorization": clientAuthHeader(),
+        "Authorization": clientAuthHeader(clientId, clientSec),
       },
       body: body.toString(),
     });
@@ -168,9 +193,17 @@ router.post("/start", async (req, res) => {
       token: null,
       error: null,
       nextPollAt: 0,
+      // Approval-intent requests record the ceremony's binding: which
+      // reference code the human is approving, and (when the caller passed
+      // expected_sub) which person must approve. On poll success the
+      // receipt is written with the token's actual sub for the checkout
+      // retry to validate.
+      intent,
+      step_up_code: stepUpCode || null,
+      expected_sub: typeof req.body?.expected_sub === "string" ? req.body.expected_sub : null,
     });
 
-    console.log(`[auth] CIBA started — request_id: ${requestId}, login_hint: ${email}`);
+    console.log(`[auth] CIBA started — request_id: ${requestId}, login_hint: ${email}, intent: ${intent}${stepUpCode ? `, code: ${stepUpCode}` : ""}`);
 
     // auth_req_id is NEVER returned to the client.
     return res.json({
@@ -219,7 +252,12 @@ router.get("/status", async (req, res) => {
       method: "POST",
       headers: {
         "Content-Type":  "application/x-www-form-urlencoded",
-        "Authorization": clientAuthHeader(),
+        // Same client auth the ceremony started with — approval-intent
+        // requests authenticate as the approval client throughout.
+        "Authorization": clientAuthHeader(
+          entry.intent === "approval" && approvalClientId() ? approvalClientId() : undefined,
+          entry.intent === "approval" && approvalClientId() ? approvalClientSecret() : undefined
+        ),
       },
       body: body.toString(),
     });
@@ -229,8 +267,34 @@ router.get("/status", async (req, res) => {
     if (resp.ok && data.access_token) {
       entry.state = "approved";
       entry.token = data;
-      console.log(`[auth] CIBA approved — request_id: ${requestId}, sub: ${maskSubject(data.id_token ? decodeSub(data.id_token) : null)}`);
-      return res.json({ status: "approved", expires_in: data.expires_in ?? undefined });
+      const sub = data.id_token ? decodeSub(data.id_token) : null;
+
+      // Approval intent: the ceremony is now EVIDENCE, not a session.
+      // The token itself is retained on the entry for audit but the
+      // checkout retry validates against the receipt recorded here —
+      // the receipt is the one-shot, sub-bound approval record.
+      if (entry.intent === "approval" && entry.step_up_code) {
+        recordApproval(entry.step_up_code, sub);
+        // The flow already fetched (and consumed) the order summary from
+        // /context/:code; nothing further needed here beyond the receipt.
+      }
+
+      console.log(`[auth] CIBA approved — request_id: ${requestId}, sub: ${maskSubject(sub)}${entry.intent === "approval" ? `, intent: approval, code: ${entry.step_up_code}` : ""}`);
+
+      // Approval responses describe what was approved so the agent can
+      // narrate it; the summary is best-effort from the stash (the flow
+      // may have consumed it already).
+      const summary = entry.step_up_code ? takeStepUpContext(entry.step_up_code) : null;
+      return res.json({
+        status: "approved",
+        expires_in: data.expires_in ?? undefined,
+        ...(entry.intent === "approval" && {
+          intent: "approval",
+          step_up_code: entry.step_up_code,
+          approved: true,
+          ...(summary && { order_summary: { total: summary.order_total, items: summary.item_count } }),
+        }),
+      });
     }
 
     if (data.error === "authorization_pending") {
@@ -295,16 +359,13 @@ router.post("/token", (req, res) => {
 // The verification flow resolves the transaction pointer it was given
 // (request object param on redirect step-up, binding_message on CIBA) into
 // the authoritative order summary. Server-confirmed data only — the client
-// never supplies display details. The store lives in checkout.js (imported
-// above); this endpoint is the flow's read side, one fetch per code.
+// never supplies display details. One fetch per code.
 router.get("/context/:code", (req, res) => {
   const code = String(req.params.code ?? "").trim().toUpperCase();
-  const ctx = stepUpContexts.get(code);
+  const ctx = takeStepUpContext(code);
   if (!ctx) {
     return res.status(404).json({ error: "Unknown or expired step-up reference.", code });
   }
-  // One fetch per code — the flow displays it once; repeats (retries) 404.
-  stepUpContexts.delete(code);
   console.log(`[auth] step-up context served — code: ${code}, total: ${ctx.order_total}`);
   return res.json(ctx);
 });

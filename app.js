@@ -928,8 +928,29 @@ async function authStatusHandler(args) {
     return { error: `Broker status check failed: ${err.message}`, code: "BROKER_UNAVAILABLE" };
   }
 
+  if (status.status === "approved" && status.intent === "approval") {
+    // ── HITL approval ceremony completed ─────────────────────────
+    // The ceremony token stays in the broker as evidence; it NEVER becomes
+    // a session. The receipt (code → sub) is recorded server-side; the
+    // agent's next checkout call retries and the server validates/consumes
+    // the receipt. The session is untouched — same token, same client_id.
+    if (requestId === cibaRequestId) cibaRequestId = null;
+    if (toolRegistry.auth_status && sessionStorage.getItem("access_token")) {
+      unregisterTool("auth_status");
+    }
+    logToolEvent(`[checkout] HITL approval granted${status.step_up_code ? ` — code ${status.step_up_code}` : ""}`);
+    return {
+      status: "approved",
+      intent: "approval",
+      step_up_code: status.step_up_code,
+      decision: "human_approved",
+      ...(status.order_summary && { order_summary: status.order_summary }),
+      detail: "The human approved the transaction out-of-band. Call checkout again to place the order — the approval receipt is bound server-side to your session; send nothing extra.",
+    };
+  }
+
   if (status.status === "approved") {
-    // One-time token pickup, then behave exactly like any other session.
+    // Sign-in ceremony: one-time token pickup, then behave like any session.
     try {
       const token = await apiRequest("POST", "/auth/token", { body: { request_id: requestId } });
       sessionStorage.setItem("access_token", token.access_token || "");
@@ -963,6 +984,14 @@ async function authStatusHandler(args) {
 
   // expired / denied / unknown / error — terminal; clear the pending handle.
   if (requestId === cibaRequestId) cibaRequestId = null;
+  if (status.status === "denied") {
+    return {
+      status: "denied",
+      decision: "human_denied",
+      terminal: true,
+      detail: "The human declined the request. Do not retry it — report the decision and stop.",
+    };
+  }
   return { status: status.status, error: status.error, detail: "Terminal state — start a new ciba_login if needed." };
 }
 
@@ -1160,15 +1189,21 @@ async function checkoutPost(requestBody) {
 // and the human is the agent chat, not the browser — so any in-flow feedback
 // returns as a structured tool result the agent relays:
 //   checkout → { success, order }                       (permitted)
-//   checkout → { challenge: "STEP_UP_REQUIRED", ... }   (P1AZ interactive deny)
-//              → tab navigates to the OOB flow, cart stashed
-//              → person verifies out-of-band, app reloads, cart restored
-//              → agent calls checkout again (fresh auth_time → permit)
+//   checkout → { challenge: "STEP_UP_REQUIRED", ... }   (freshness deny)
+//              → browser: tab navigates to the OOB flow, cart stashed,
+//                person verifies out-of-band, app reloads, agent re-calls
+//              → broker: CIBA re-auth via /auth/start, agent polls
+//                auth_status, session refreshes, agent re-calls
+//   checkout → { challenge: "HITL_REQUIRED", ... }      (hitl-required deny)
+//              → CIBA approval ceremony under the approval client (any
+//                session mode; nothing navigates), agent polls auth_status,
+//                retry carries the server-bound approval receipt
 // The page never implements verification methods itself; the DaVinci flow
 // owns what verification runs.
 function checkoutHandlerAgent(args) {
     const summary = cartSummary();
     const order = { ...summary, order_id: `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}` };
+    const claims = parseJwt(sessionStorage.getItem("access_token")) ?? {};
 
     // Kick off Protect signals collection — awaited before the POST.
     const signalsPromise = getProtectSignals();
@@ -1184,27 +1219,74 @@ function checkoutHandlerAgent(args) {
 
       const apiResponse = await checkoutPost(requestBody);
 
-      // ── P1AZ interactive DENY → step-up by transport ────────────────
-      // Any interactive deny means "come back with a fresher session." The
-      // page picks the transport from its own auth mode — the same mechanism
-      // that created the session re-authenticates it:
-      //   browser mode (A/B) → OOB redirect (tab navigates, person approves
-      //     on their device, app reloads with fresh auth_time)
-      //   broker mode (C)    → CIBA re-auth via the backend broker (no
-      //     navigation; push to the person's device; agent polls auth_status)
+      // ── P1AZ interactive DENY → challenge dispatch ──────────────────
       // The server stashed an authoritative order summary under
-      // apiResponse.step_up_code; the code travels to the verification flow
-      // (authorize request object / CIBA binding_message) so the flow can
-      // display server-confirmed transaction details.
-      // After either transport completes, mountApp() restores the stashed
-      // cart and the agent re-calls checkout.
+      // apiResponse.step_up_code. Two kinds of interactive deny exist:
+      //
+      //   hitl-required — "a human must approve THIS transaction." The proof
+      //     is the approval ceremony, not a fresher session, so the transport
+      //     is ALWAYS CIBA under the approval client (HITL_CLIENT_ID),
+      //     regardless of how this session authenticated. Nothing navigates;
+      //     the agent polls auth_status; the retry carries the approval code.
+      //
+      //   anything else (payload present) — step-up: "come back with a
+      //     fresher session." The page re-runs the mechanism that created
+      //     the session: browser mode → OOB redirect; broker mode → CIBA
+      //     re-auth under the headless client.
       if (apiResponse?.denied && apiResponse.statements?.length) {
         const statementCodes = apiResponse.statements.map(s => s.code).join(", ");
         const stepUpCode = typeof apiResponse.step_up_code === "string" ? apiResponse.step_up_code : "";
+        const isHitl = apiResponse.statements.some(s => s.code === "hitl-required");
 
-        // Persist the cart so it survives either round-trip.
+        // Persist the cart so it survives the round-trip (HITL keeps the
+        // cart in memory, but the stash is harmless and covers reloads).
         sessionStorage.setItem("pending_cart", JSON.stringify(cart));
         sessionStorage.setItem("checkout_retry", "1");
+
+        if (isHitl) {
+          // ── HITL approval ceremony (all session modes) ──────────
+          logToolEvent(`[checkout] P1AZ: HITL required (${statementCodes}) — CIBA approval ceremony (${stepUpCode})`, "info");
+          const email = idTokenClaims?.email || "";
+          if (!email) {
+            return { error: "HITL approval requires the session email but the id_token has none.", code: "HITL_NO_EMAIL" };
+          }
+          let start;
+          try {
+            start = await apiRequest("POST", "/auth/start", {
+              body: {
+                email,
+                intent: "approval",
+                step_up_code: stepUpCode || undefined,
+                expected_sub: claims?.sub,
+              },
+            });
+          } catch (err) {
+            return { error: `Approval broker unavailable: ${err.message}`, code: "HITL_BROKER_UNAVAILABLE" };
+          }
+          if (start?.error) {
+            return { error: start.error, detail: start.detail, code: start.code ?? "HITL_START_FAILED" };
+          }
+
+          cibaRequestId = start.request_id;
+          if (!toolRegistry.auth_status) {
+            registerTool("auth_status", AUTH_STATUS_DESCRIPTOR, authStatusHandler);
+          }
+
+          return {
+            challenge: "HITL_REQUIRED",
+            transport: "ciba",
+            step_up_code: stepUpCode || undefined,
+            detail:
+              "The checkout requires human approval of this specific transaction. An approval request is being pushed to " +
+              `${email}'s device (reference ${stepUpCode || "n/a"}). ` +
+              `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved or denied. ` +
+              "On approved, call checkout again — include nothing extra, the approval is bound server-side. " +
+              "On denied, the human declined: report that and stop. Do not retry the approval.",
+            statements: statementCodes,
+            request_id: start.request_id,
+            pending_order: { total: order.total, item_count: order.items.reduce((n, i) => n + i.quantity, 0) },
+          };
+        }
 
         const isBroker = (sessionStorage.getItem("agent_auth_mode") || "browser") === "broker";
 

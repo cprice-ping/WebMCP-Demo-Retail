@@ -11,43 +11,9 @@ import { Router } from "express";
 import { randomUUID } from "crypto";
 import { validateAccessToken } from "../lib/token.js";
 import { requestDecision, agentIdentityParameters } from "../lib/pingone-az.js";
-
-// NOTE: routes/auth.js imports stepUpContexts from this module, and this
-// module does NOT import auth.js — checkout.js stays dependency-free of the
-// broker, so the load order is checkout → auth with no cycle.
+import { stashStepUpContext, consumeApproval } from "../lib/stepup-store.js";
 
 const router = Router();
-
-// Order summaries stashed when a policy deny demands step-up, keyed by a
-// short reference code. The reference travels to the verification flow
-// (request object on redirect step-up, binding_message on CIBA); the flow
-// fetches the authoritative summary from /context/:code instead of trusting
-// anything the client displayed. Entries expire with the prune below.
-const stepUpContexts = new Map();
-const STEPUP_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L — human-readable
-
-function generateStepUpCode() {
-  let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += STEPUP_CODE_CHARS[Math.floor(Math.random() * STEPUP_CODE_CHARS.length)];
-  }
-  return stepUpContexts.has(code) ? generateStepUpCode() : code;
-}
-
-// The step-up context Map lives here (the deny is where orders originate);
-// routes/auth.js imports it to serve /context/:code to the DaVinci flow.
-export { stepUpContexts };
-
-export function stashStepUpContext(order) {
-  const code = generateStepUpCode();
-  stepUpContexts.set(code, { ...order, stashed_at: Date.now() });
-  // Opportunistic prune: drop entries older than 15 minutes.
-  const cutoff = Date.now() - 15 * 60 * 1000;
-  for (const [c, v] of stepUpContexts) {
-    if (v.stashed_at < cutoff) stepUpContexts.delete(c);
-  }
-  return code;
-}
 
 function maskSubject(sub) {
   if (!sub || typeof sub !== "string") return "(unknown)";
@@ -55,7 +21,7 @@ function maskSubject(sub) {
 }
 
 function normalizeCheckoutRequest(body = {}) {
-  const { items, total, otpCode, deviceAuthenticationId, verifyTransactionId, signalsPayload } = body ?? {};
+  const { items, total, otpCode, deviceAuthenticationId, verifyTransactionId, signalsPayload, approvalCode } = body ?? {};
 
   if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
     return { error: "Cart is empty or items is invalid (1-100 items required)." };
@@ -95,6 +61,13 @@ function normalizeCheckoutRequest(body = {}) {
     return { error: "verifyTransactionId is too long." };
   }
 
+  // HITL approval receipt — the reference code the agent got from the
+  // approval ceremony (via auth_status) and passes back on the retry.
+  const cleanApprovalCode = approvalCode == null ? undefined : String(approvalCode).trim().toUpperCase();
+  if (cleanApprovalCode !== undefined && !/^[A-Z0-9]{4,8}$/.test(cleanApprovalCode)) {
+    return { error: "approvalCode must be 4-8 alphanumeric characters." };
+  }
+
   // signalsPayload is the PingOne Protect getData() string — can be large.
   // Truncate rather than reject so a slightly oversized payload doesn't
   // block checkout; P1AZ will still evaluate with whatever it receives.
@@ -109,6 +82,7 @@ function normalizeCheckoutRequest(body = {}) {
     deviceAuthenticationId: cleanDeviceAuthId,
     verifyTransactionId: cleanVerifyTxId,
     signalsPayload: cleanSignals,
+    approvalCode: cleanApprovalCode,
   };
 }
 
@@ -148,7 +122,32 @@ router.post("/", async (req, res) => {
   if (normalized.error) {
     return res.status(400).json({ error: normalized.error });
   }
-  const { items, total, otpCode, deviceAuthenticationId, verifyTransactionId, signalsPayload } = normalized;
+  const { items, total, otpCode, deviceAuthenticationId, verifyTransactionId, signalsPayload, approvalCode } = normalized;
+
+  // ── 4a. HITL approval receipt validation ────────────────────
+  // The approval ceremony (CIBA under the approval client) recorded
+  // { code → sub } in the broker. Validate and consume the receipt BEFORE
+  // the policy decision: a denied/expired/unknown code fails terminally; a
+  // valid one is forwarded to P1AZ as evidence (Request.hitlApproved) so
+  // the policy still owns the decision. One-shot — replay fails here.
+  let hitlApproved = false;
+  if (approvalCode) {
+    const verdict = consumeApproval(approvalCode, claims.sub);
+    if (!verdict.ok) {
+      console.warn(`[checkout] HITL approval rejected — code: ${approvalCode}, sub: ${maskSubject(claims.sub)}, reason: ${verdict.reason}`);
+      return res.status(403).json({
+        error: "HITL approval not granted for this transaction.",
+        detail:
+          verdict.reason === "already_used" ? "This approval receipt has already been used — start a new approval."
+          : verdict.reason === "subject_mismatch" ? "The approval was granted to a different user."
+          : "Unknown or expired approval reference — start a new approval.",
+        reason: verdict.reason,
+        decision: "terminal",
+      });
+    }
+    hitlApproved = true;
+    console.log(`[checkout] HITL approval receipt consumed — code: ${approvalCode}, sub: ${maskSubject(claims.sub)}`);
+  }
 
   // ── 4. PingOne Authorize decision ───────────────────────────
   // `userContext` carries user identity (handled by requestDecision via claims.sub).
@@ -186,6 +185,9 @@ router.post("/", async (req, res) => {
     ...(otpCode               && { "Request.otpCode":               otpCode }),
     ...(deviceAuthenticationId && { "Request.deviceAuthenticationId": deviceAuthenticationId }),
     ...(verifyTransactionId    && { "Request.verifyTransactionId":    verifyTransactionId }),
+    // HITL approval evidence — "true" only when a valid, unconsumed approval
+    // receipt was validated above. The policy decides whether that suffices.
+    ...(hitlApproved && { "Request.hitlApproved": "true" }),
   };
 
   let decision;
