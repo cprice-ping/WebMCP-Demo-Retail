@@ -74,8 +74,12 @@ export function getApproval(code) {
   return approvalReceipts.get(code) ?? null;
 }
 
-// Validates and consumes in one step: the receipt must exist, be for this
-// subject, and be unconsumed. Returns { ok, reason } for precise errors.
+// Validates in one step: the receipt must exist, be for this subject, and
+// be unconsumed. Consumed atomically with validation — the checkout route
+// calls this; on a terminal-policy-denied or infra-failure retry, the
+// receipt stays burned either way (an approval is single-use by design:
+// the human approved ONE attempt, not "retry until PERMIT").
+// Returns { ok, reason } for precise errors.
 export function consumeApproval(code, sub) {
   const r = approvalReceipts.get(code);
   if (!r) return { ok: false, reason: "unknown_or_expired" };
