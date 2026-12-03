@@ -44,6 +44,14 @@ import { takeStepUpContext, recordApproval } from "../lib/stepup-store.js";
 
 const router = Router();
 
+// The tab-facing poll cadence. The AS's `interval` is a floor for OUR
+// /token polls (CIBA anti-hammer discipline) — it says nothing about the
+// right cadence for a human decision. PingOne sends interval: 2; a person
+// seeing a push takes 10-60s to act, so honoring 2s verbatim makes the
+// agent spin ~60 no-op polls per ceremony. retry_after to the tab is
+// therefore max(AS interval, this advisory). Tune per deployment.
+const TAB_POLL_ADVISORY_S = Number(process.env.CIBA_TAB_POLL_ADVISORY_S) || 10;
+
 // request_id → { auth_req_id, interval, expires_at, state, token, error, nextPollAt }
 const pendingRequests = new Map();
 
@@ -250,7 +258,7 @@ router.get("/status", async (req, res) => {
 
   // Respect the interval the AS gave us (CIBA polling discipline).
   if (now < entry.nextPollAt) {
-    return res.json({ status: "pending", retry_after: Math.ceil((entry.nextPollAt - now) / 1000) });
+    return res.json({ status: "pending", retry_after: Math.max(Math.ceil((entry.nextPollAt - now) / 1000), TAB_POLL_ADVISORY_S) });
   }
 
   try {
@@ -310,12 +318,12 @@ router.get("/status", async (req, res) => {
 
     if (data.error === "authorization_pending") {
       entry.nextPollAt = now + (entry.interval * 1000);
-      return res.json({ status: "pending", retry_after: entry.interval });
+      return res.json({ status: "pending", retry_after: Math.max(entry.interval, TAB_POLL_ADVISORY_S) });
     }
     if (data.error === "slow_down") {
       entry.interval = Math.min(entry.interval + 5, 60);
       entry.nextPollAt = now + (entry.interval * 1000);
-      return res.json({ status: "pending", retry_after: entry.interval });
+      return res.json({ status: "pending", retry_after: Math.max(entry.interval, TAB_POLL_ADVISORY_S) });
     }
     if (data.error === "expired_token") {
       entry.state = "expired";
@@ -332,7 +340,7 @@ router.get("/status", async (req, res) => {
     return res.json({ status: "error", error: entry.error });
   } catch (err) {
     console.error(`[auth] status poll error: ${err.message}`);
-    return res.json({ status: "pending", retry_after: entry.interval });
+    return res.json({ status: "pending", retry_after: Math.max(entry.interval, TAB_POLL_ADVISORY_S) });
   }
 });
 

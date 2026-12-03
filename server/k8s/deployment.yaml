@@ -63,6 +63,12 @@ spec:
                   name: shopapi-config
                   key: CIBA_SIGNIN_ACR_VALUES
                   optional: true
+            - name: CIBA_TAB_POLL_ADVISORY_S
+              valueFrom:
+                configMapKeyRef:
+                  name: shopapi-config
+                  key: CIBA_TAB_POLL_ADVISORY_S
+                  optional: true
           # Secret env vars — sourced from the Secret
           envFrom:
             - secretRef:

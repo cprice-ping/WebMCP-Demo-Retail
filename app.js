@@ -882,7 +882,7 @@ async function cibaLoginHandler(args) {
 
 const AUTH_STATUS_DESCRIPTOR = {
   title: "Auth Status",
-  description: "Without request_id: reports the current tab session ({ signed_in, client_id, provenance }). With request_id: polls a pending CIBA approval (from ciba_login, or from a checkout step-up challenge) — returns pending (with retry_after), approved (session established), expired, or denied.",
+  description: "Without request_id: reports the current tab session ({ signed_in, client_id, provenance }). With request_id: polls a pending CIBA approval (from ciba_login, or from a checkout step-up/HITL challenge) — returns pending (with retry_after), approved (session established), expired, or denied. Polling cadence: honor retry_after (never poll faster) — a human is acting on a device; decisions take tens of seconds. If the request is still pending after ~2 minutes (approvals expire), stop polling and report that the human did not respond.",
   parameters: {
     type: "object",
     properties: {
