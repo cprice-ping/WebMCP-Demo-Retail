@@ -520,9 +520,16 @@ function registerToolsWithModelContext() {
           // (duplicate name, policy block) is not a sync throw.
           if (maybePromise?.catch) {
             maybePromise.catch(err => {
-              logToolEvent(`registerTool("${name}") rejected: ${err?.message ?? err}`, "warn");
-              modelContextTools.delete(name);
-              modelContextSignals.delete(name);
+              // Unregister-during-registration: when our own abort lands
+              // before the polyfill's registration promise settles (page
+              // loaded already signed-in — mountApp unregisters the sign-in
+              // tools in the same tick), the spec REQUIRES this rejection.
+              // It's the mechanism working, not a failure — log only
+              // rejections that aren't our own unregister.
+              if (!modelContextSignals.has(name)) {
+                logToolEvent(`registerTool("${name}") rejected: ${err?.message ?? err}`, "warn");
+                modelContextTools.delete(name);
+              }
             });
           }
           modelContextSignals.set(name, controller);
@@ -567,9 +574,11 @@ function unregisterTool(name) {
   modelContextTools.delete(name);
 
   // Spec mechanism: abort the AbortSignal given at registration time.
+  // Abort with an explicit reason — a bare abort() surfaces as the opaque
+  // "signal is aborted without reason" in any late rejection.
   const controller = modelContextSignals.get(name);
   if (controller) {
-    try { controller.abort(); } catch (_) { /* already aborted */ }
+    try { controller.abort(new Error(`tool "${name}" unregistered`)); } catch (_) { /* already aborted */ }
     modelContextSignals.delete(name);
   }
 
