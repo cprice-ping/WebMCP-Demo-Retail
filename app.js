@@ -1968,6 +1968,11 @@ function renderTokenInspector(idClaims, idRaw, atClaims, atRaw) {
 
 function renderProducts() {
   const grid = document.getElementById("product-grid");
+  // Guard: the grid lives in #view-app; a cached script/tool-skew (or a
+  // future view refactor) can legitimately serve a document without it —
+  // a null deref here surfaced as a tool error ("Cannot set properties
+  // of null"), which reads as an agent-facing failure. Fail soft instead.
+  if (!grid) return;
   grid.innerHTML = PRODUCTS.map(p => `
     <div class="product-card">
       <div class="product-emoji">${p.emoji}</div>
