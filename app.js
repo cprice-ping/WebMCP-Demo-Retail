@@ -796,11 +796,6 @@ const LOGIN_TOOL_DESCRIPTOR = {
   // read-only. Hosts surface this as a confirmation prompt; models treat
   // annotated tools with more caution than description-only warnings.
   annotations: { readOnlyHint: false, consequentialHint: true },
-  ui: {
-    labels: [{text:"OIDC", cls:"tool-label-api"}, {text:"OOB", cls:"tool-label-auth"}, {text:"REDIRECT", cls:"tool-label-mutate"}],
-    desc: "Navigates the tab to the PingOne authorize request (companion client); OOB HILT flow; app returns signed in. Person-attended tabs only.",
-    inputs: false,
-  },
 };
 
 // Tool: login — static registration; unregistered once a session exists.
@@ -828,11 +823,6 @@ const CIBA_LOGIN_DESCRIPTOR = {
       email: { type: "string", description: "The user's email address — REQUIRED. Ask the user for it in chat; the approval request is pushed to that person's device." },
     },
     required: ["email"],
-  },
-  ui: {
-    labels: [{text:"OIDC", cls:"tool-label-api"}, {text:"OOB", cls:"tool-label-auth"}, {text:"CIBA", cls:"tool-label-mutate"}],
-    desc: "CIBA backchannel auth via the backend broker (headless client); approval pushed to the person's device. Safe in any context, incl. headless.",
-    inputs: false,
   },
 };
 
@@ -888,10 +878,6 @@ const AUTH_STATUS_DESCRIPTOR = {
     properties: {
       request_id: { type: "string", description: "The request_id returned by ciba_login. Omit to check the tab's current session." },
     },
-  },
-  ui: {
-    labels: [{text:"POLL", cls:"tool-label-mutate"}, {text:"AUTH", cls:"tool-label-auth"}],
-    desc: "Polls the CIBA broker for approval status, or reports the current session.",
   },
 };
 
@@ -1023,10 +1009,6 @@ const VIEW_PRODUCTS_DESCRIPTOR = {
   description: "Fetches the product catalog from the backend API. Requires an active user session.",
   parameters: {},
   annotations: { readOnlyHint: true },
-  ui: {
-    labels: [{text:"GET"}, {text:"API", cls:"tool-label-api"}],
-    desc: "GET <code>/api/products.json</code> — fetches catalog from the backend.",
-  },
 };
 
 async function viewProductsHandler() {
@@ -1053,11 +1035,6 @@ const ADD_TO_CART_DESCRIPTOR = {
     },
     required: ["product_id", "quantity"],
   },
-  ui: {
-    labels: [{text:"MUTATE", cls:"tool-label-mutate"}],
-    desc: "Adds a product to the cart by product ID and quantity.",
-    inputs: true,
-  },
 };
 
 async function addToCartHandler({ product_id, quantity }) {
@@ -1083,10 +1060,6 @@ const VIEW_CART_DESCRIPTOR = {
   description: "Returns the current cart contents and total as JSON. Requires an active user session.",
   parameters: {},
   annotations: { readOnlyHint: true },
-  ui: {
-    labels: [{text:"GET"}],
-    desc: "Returns current cart items, item count, and total as JSON.",
-  },
 };
 
 async function viewCartHandler() {
@@ -1126,10 +1099,6 @@ const REMOVE_FROM_CART_DESCRIPTOR = {
     },
     required: ["product_id"],
   },
-  ui: {
-    labels: [{text:"MUTATE", cls:"tool-label-mutate"}],
-    desc: "Removes a product from the cart by product ID.",
-  },
 };
 
 async function removeFromCartHandler({ product_id }) {
@@ -1150,10 +1119,6 @@ const CHECKOUT_DESCRIPTOR = {
     description: "Places the current cart as an order via POST /api/checkout using the user's access_token as a Bearer credential. Requires an active user session and a non-empty cart. The host prompts the user for confirmation before this tool runs (consequentialHint). If the authorization policy requires step-up, the response carries { challenge: \"STEP_UP_REQUIRED\" }: in a redirect-authenticated session the tab navigates to the PingOne verification flow (person approves out-of-band, app reloads, cart restored — call this tool again); in a CIBA/broker session there is no navigation — an approval request is pushed to the person's device and you poll auth_status { request_id } until approved, then call this tool again.",
     parameters: {},
     annotations: { consequentialHint: true },
-    ui: {
-      labels: [{text:"CONFIRM", cls:"tool-label-confirm"}, {text:"API", cls:"tool-label-api"}, {text:"BEARER", cls:"tool-label-auth"}],
-      desc: "POST <code>/api/checkout</code> with <code>Authorization: Bearer &lt;access_token&gt;</code>. Host-prompted (consequentialHint); P1AZ may demand OOB step-up.",
-    },
 };
 
 async function checkoutHandler(args, executeOptions) {
@@ -1552,44 +1517,13 @@ async function checkoutHandlerHuman(args, executeOptions) {
 // Cart helpers
 // ============================================================
 
-// Render tool cards and update the badge from the live toolRegistry.
-// Called on DOMContentLoaded and again by syncCheckoutTool() when cart state changes.
+// Update the registered-tools badge from the live toolRegistry.
+// (The console's simulated tool cards were removed — UI interactions route
+// through the tool handlers directly from the product grid, cart, and
+// checkout button; the Activity log still records every call.)
 function renderToolCards() {
   const badge = document.getElementById("tool-count-badge");
   if (badge) badge.textContent = `${Object.keys(toolRegistry).length} tools registered`;
-
-  const list = document.getElementById("tool-list");
-  if (!list) return;
-
-  list.innerHTML = Object.entries(toolRegistry).map(([name, value]) => {
-    const ui = value.descriptor?.ui || {};
-    const labels = (ui.labels || []).map(l =>
-      `<span class="tool-label ${l.cls || ""}">${l.text}</span>`
-    ).join("");
-    const inputs = ui.inputs ? `
-      <div class="tool-inputs">
-        <label>Product ID<select id="tool-product-id"></select></label>
-        <label>Qty<input id="tool-qty" type="number" value="1" min="1" max="10" /></label>
-      </div>` : "";
-    return `
-      <div class="tool-card">
-        <div class="tool-header">
-          <code class="tool-name">${name}</code>
-          ${labels}
-        </div>
-        <p class="tool-desc">${ui.desc || value.descriptor?.description || ""}</p>
-        ${inputs}
-        <button class="btn-tool" data-tool="${name}">Call tool</button>
-      </div>`;
-  }).join("");
-
-  // Re-populate the product select if the catalog is already loaded
-  const sel = document.getElementById("tool-product-id");
-  if (sel && PRODUCTS.length > 0) {
-    sel.innerHTML = PRODUCTS.map(p =>
-      `<option value="${p.id}">${p.name} ($${p.price.toFixed(2)})</option>`
-    ).join("");
-  }
 }
 
 // Register or unregister cart-dependent tools based on whether the cart has items.
@@ -1966,21 +1900,8 @@ async function invokeTool(name, args = {}) {
   }
 }
 
-// Wire up tool buttons
-document.addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-tool]");
-  if (!btn) return;
-
-  const toolName = btn.dataset.tool;
-
-  if (toolName === "add_to_cart") {
-    const id  = document.getElementById("tool-product-id").value;
-    const qty = parseInt(document.getElementById("tool-qty").value, 10) || 1;
-    await invokeTool("add_to_cart", { product_id: id, quantity: qty });
-  } else {
-    await invokeTool(toolName);
-  }
-});
+// (The console's simulated "Call tool" buttons were removed with the tool
+// cards — product-grid, cart, and checkout buttons invoke tools directly.)
 
 // ============================================================
 // Token inspector
@@ -2073,12 +1994,6 @@ function renderProducts() {
       setTimeout(() => { btn.textContent = "Add to cart"; }, 1200);
     });
   });
-
-  // Populate the tool console select
-  const sel = document.getElementById("tool-product-id");
-  sel.innerHTML = PRODUCTS.map(p =>
-    `<option value="${p.id}">${p.name} ($${p.price.toFixed(2)})</option>`
-  ).join("");
 }
 
 // ============================================================

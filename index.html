@@ -182,26 +182,20 @@
       ====================================================== -->
       <aside class="inspector-column">
 
-        <!-- Agent tool console -->
+        <!-- Agent tool activity log -->
         <section class="panel panel-console">
           <div class="panel-header">
             <span class="panel-icon">⚙</span>
-            <h3>WebMCP Tool Console</h3>
+            <h3>Tool Activity</h3>
             <span class="panel-badge" id="tool-count-badge"></span>
           </div>
           <p class="panel-desc">
-            Simulate agent tool calls. In production, an AI agent would
-            invoke these via <code>document.modelContext</code>.
+            Live log of WebMCP tool invocations — UI actions and agent calls
+            via <code>document.modelContext</code>, side by side.
           </p>
 
-          <div id="tool-list" class="tool-list">
-            <!-- Generated from toolRegistry by app.js -->
-          </div>
-
-          <!-- Tool output log -->
-          <div class="console-log-header">Tool output</div>
           <div id="tool-log" class="tool-log">
-            <div class="log-entry log-info">Ready. Call a tool above to see output.</div>
+            <div class="log-entry log-info">Ready. Interact with the store or invoke a tool from your agent.</div>
           </div>
         </section>
 
