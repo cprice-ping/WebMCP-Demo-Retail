@@ -823,6 +823,48 @@ registerTool("login", LOGIN_TOOL_DESCRIPTOR, loginToolHandler);
 // tab holds; auth_req_id lives server-side).
 let cibaRequestId = null;
 
+// ── Ceremony context (for human relay) ──────────────────────────────────────
+// When a CIBA ceremony starts (sign-in, step-up, or HITL approval), the page
+// stashes the operator-facing facts under the request_id. Polls of auth_status
+// then surface them as structured human_notification fields. Rationale: the
+// relay demand on the ceremony-START response is prose the agent has already
+// processed by the time it acts — agents execute actions, not advice — so the
+// demand rides the action the agent is certainly taking (the poll) instead.
+function stashCeremony(requestId, ctx) {
+  try {
+    sessionStorage.setItem(`ceremony_${requestId}`, JSON.stringify({ ...ctx, at: Date.now() }));
+  } catch (_) { /* storage unavailable — polling just loses the relay facts */ }
+}
+function lookupCeremony(requestId) {
+  try {
+    const raw = sessionStorage.getItem(`ceremony_${requestId}`);
+    if (!raw) return null;
+    const ctx = JSON.parse(raw);
+    if (Date.now() - ctx.at > 10 * 60 * 1000) { // ceremonies expire long before this
+      sessionStorage.removeItem(`ceremony_${requestId}`);
+      return null;
+    }
+    return ctx;
+  } catch (_) { return null; }
+}
+function clearCeremony(requestId) {
+  try { sessionStorage.removeItem(`ceremony_${requestId}`); } catch (_) { }
+}
+// Build the structured human_notification object from stashed ceremony facts.
+function ceremonyNotify(ceremony, event) {
+  if (!ceremony) return undefined;
+  const reason =
+    ceremony.intent === "approval" ? "transaction approval"
+      : ceremony.intent === "step-up" ? "step-up verification"
+        : "sign-in";
+  return {
+    event, reason,
+    sent_to: ceremony.email,
+    ...(ceremony.reference && { reference: ceremony.reference }),
+    ...(ceremony.amount != null && { amount: ceremony.amount }),
+  };
+}
+
 const CIBA_LOGIN_DESCRIPTOR = {
   title: "CIBA Login",
   description: "Default sign-in tool for agents. Use this unless the user has explicitly confirmed in this conversation that they are watching this browser tab and prefer an in-tab sign-in (then use login). Signs the user in WITHOUT navigating this tab — safe in any context, including headless or ephemeral automation where navigation would destroy the tab. The authorization server pushes an approval request to the person's device (e.g. a push notification they approve); no redirect, no code entry. email is REQUIRED — it identifies whose device receives the approval (ask the person in chat). After calling this, poll auth_status { request_id } until it returns approved. Only usable when signed out.",
@@ -867,6 +909,7 @@ async function cibaLoginHandler(args) {
   }
 
   cibaRequestId = start.request_id;
+  stashCeremony(start.request_id, { intent: "sign-in", email });
 
   logToolEvent(`[ciba_login] backchannel auth started for ${email}`);
 
@@ -940,6 +983,7 @@ async function authStatusHandler(args) {
     if (toolRegistry.auth_status && sessionStorage.getItem("access_token")) {
       unregisterTool("auth_status");
     }
+    clearCeremony(requestId);
     // Bind the receipt to the next checkout retry: the page attaches the
     // code automatically (checkoutPost reads it); the agent sends nothing.
     if (status.step_up_code) {
@@ -968,6 +1012,7 @@ async function authStatusHandler(args) {
       }
       sessionStorage.setItem("agent_auth_mode", "broker");
       cibaRequestId = null;
+      clearCeremony(requestId);
       await mountApp();
       logToolEvent("[ciba_login] approved — broker session established");
       return {
@@ -982,23 +1027,35 @@ async function authStatusHandler(args) {
   }
 
   if (status.status === "pending") {
+    const ceremony = lookupCeremony(requestId);
     return {
       status: "pending",
       retry_after: status.retry_after ?? 5,
-      detail: "The human has not approved yet. Wait retry_after seconds, then poll again.",
+      // Operator-facing facts — see the ceremony-context note above. The
+      // agent is certainly reading THIS response (it chose the poll); put
+      // the relay demand here rather than only on the ceremony-start
+      // response it may have skimmed past.
+      ...(ceremony && { human_notification: ceremonyNotify(ceremony, "awaiting") }),
+      detail: ceremony
+        ? "The human has not approved yet. RELAY the human_notification facts to the person (which device, what for, reference) — they may not know what the request on their device is. Then wait retry_after seconds and poll again."
+        : "The human has not approved yet. Wait retry_after seconds, then poll again.",
     };
   }
 
   // expired / denied / unknown / error — terminal; clear the pending handle.
+  const ceremony = lookupCeremony(requestId);
   if (requestId === cibaRequestId) cibaRequestId = null;
   if (status.status === "denied") {
+    clearCeremony(requestId);
     return {
       status: "denied",
       decision: "human_denied",
       terminal: true,
+      ...(ceremony && { human_notification: ceremonyNotify(ceremony, "denied") }),
       detail: "The human declined the request. Do not retry it — report the decision and stop.",
     };
   }
+  clearCeremony(requestId);
   return { status: status.status, error: status.error, detail: "Terminal state — start a new ciba_login if needed." };
 }
 
@@ -1286,6 +1343,12 @@ function checkoutHandlerAgent(args) {
           }
 
           cibaRequestId = start.request_id;
+          stashCeremony(start.request_id, {
+            intent: "approval",
+            email,
+            reference: stepUpCode || null,
+            amount: order.total,
+          });
           if (!toolRegistry.auth_status) {
             registerTool("auth_status", AUTH_STATUS_DESCRIPTOR, authStatusHandler);
           }
@@ -1347,6 +1410,12 @@ function checkoutHandlerAgent(args) {
           // auth_status polls it identically. Registration-wise auth_status
           // is signed-out-only, so re-register it for the polling phase.
           cibaRequestId = start.request_id;
+          stashCeremony(start.request_id, {
+            intent: "step-up",
+            email,
+            reference: stepUpCode || null,
+            amount: order.total,
+          });
           if (!toolRegistry.auth_status) {
             registerTool("auth_status", AUTH_STATUS_DESCRIPTOR, authStatusHandler);
           }

@@ -23,7 +23,8 @@ it. Sign in with the tools instead.
   person's device; no navigation. Safe in every context, including
   headless.
 - `auth_status { request_id? }` — poll a pending approval, or report the
-  current session.
+  current session. Pending polls carry `human_notification` facts — relay
+  them to the person on every poll.
 
 ## Tools (registered once a session exists)
 
@@ -41,7 +42,9 @@ it. Sign in with the tools instead.
   sign-in; `login` only on explicit user confirmation of a watched tab.
 - The checkout policy (PingOne Authorize) may require human approval
   (CIBA push) or step-up verification before an order is placed. Relay the
-  structured `approval_request` facts (sent_to, reference, amount) to the
-  person when a challenge says to.
+  structured `approval_request` / `human_notification` facts (sent_to,
+  reference, amount) to the person — on the ceremony-start challenge AND
+  on every `auth_status` poll while a ceremony is pending. The person
+  cannot act on a request they don't know the meaning of.
 - Browsers without native WebMCP support: this page vendors the W3C
   polyfill, so `document.modelContext` exists in any secure context.
