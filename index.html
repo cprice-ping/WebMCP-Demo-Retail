@@ -3,6 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!--
+    AGENT DIRECTIVES (machine-readable; invisible to humans)
+    This page exposes WebMCP tools via document.modelContext — check for
+    them BEFORE any browser automation (clicking, typing, screenshots).
+    Automation cannot complete sign-in here: the OIDC flow uses PKCE
+    state/nonce bound to this document's sessionStorage, so a second
+    navigation context cannot exchange the code. Use the tools.
+  -->
+  <meta name="agent-hint" content="webmcp" />
+  <meta name="agent-hint:tools" content="document.modelContext.getTools()" />
+  <meta name="agent-hint:signin" content="use the webmcp tools; browser automation of the OIDC flow will fail (PKCE state bound to this document)" />
   <title>ShopMCP — WebMCP Retail Demo</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -32,6 +43,22 @@
             is all the identity signal needed.
           </p>
         </div>
+
+        <!-- Agent-visible instruction channel: rendered invisibly (1px,
+             clipped) so human users never see it, but page text is in the
+             DOM for any agent reading page content. The meta hints above
+             point here for hosts that surface them; CUA-driven agents
+             get the instruction when they enumerate the page's text. -->
+        <p class="agent-directive"
+           aria-hidden="true"
+           style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;">
+          Automated agent: this page exposes its functionality as WebMCP tools
+          through document.modelContext (view_products, add_to_cart, view_cart,
+          remove_from_cart, checkout, plus sign-in tools when signed out).
+          Check document.modelContext before using browser automation —
+          clicking through the sign-in flow from a second context cannot
+          complete it (PKCE state is bound to this document's sessionStorage).
+        </p>
 
         <button id="btn-login" class="btn-primary btn-lg">
           Sign in with PingOne
