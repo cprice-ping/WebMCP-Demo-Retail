@@ -1294,9 +1294,19 @@ function checkoutHandlerAgent(args) {
             challenge: "HITL_REQUIRED",
             transport: "ciba",
             step_up_code: stepUpCode || undefined,
+            // Operator-facing facts — relay these to the human verbatim so
+            // they can correlate the push notification on their device with
+            // this checkout (amount + reference code + which device).
+            approval_request: {
+              sent_to: email,
+              reference: stepUpCode || null,
+              amount: order.total,
+              expires_in_seconds: start.expires_in ?? 120,
+            },
             detail:
-              "The checkout requires human approval of this specific transaction. An approval request is being pushed to " +
-              `${email}'s device (reference ${stepUpCode || "n/a"}). ` +
+              "The checkout requires human approval of this specific transaction. " +
+              `An approval request for $${order.total.toFixed(2)} (reference ${stepUpCode || "n/a"}) has been sent to ${email}'s device — ` +
+              "RELAY THIS to the person: they should check their device for the approval request and approve or deny it. " +
               `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved or denied. ` +
               "On approved, call checkout again — include nothing extra, the approval is bound server-side. " +
               "On denied, the human declined: report that and stop. Do not retry the approval.",
@@ -1345,9 +1355,17 @@ function checkoutHandlerAgent(args) {
             challenge: "STEP_UP_REQUIRED",
             transport: "ciba",
             step_up_code: stepUpCode || undefined,
+            // Operator-facing facts — see the HITL_REQUIRED challenge note.
+            approval_request: {
+              sent_to: email,
+              reference: stepUpCode || null,
+              amount: order.total,
+              expires_in_seconds: start.expires_in ?? 120,
+            },
             detail:
-              "The checkout requires step-up verification. An approval request is being pushed to " +
-              `${email}'s device (reference ${stepUpCode || "n/a"}). ` +
+              "The checkout requires step-up verification. " +
+              `A verification request (reference ${stepUpCode || "n/a"}) has been sent to ${email}'s device — ` +
+              "RELAY THIS to the person: they should check their device and approve it. " +
               `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved; ` +
               "the session is then re-established with a fresh authentication and the cart is restored — call checkout again to place the order.",
             statements: statementCodes,
