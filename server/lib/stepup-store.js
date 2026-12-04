@@ -10,10 +10,15 @@
 //                      fetches the authoritative summary from
 //                      GET /api/auth/context/:code (one-shot) so the
 //                      approval screen shows server-confirmed data.
-//   approvalReceipts — HITL approval evidence: code → { sub, approved_at,
-//                      consumed }. Written by the broker when a CIBA poll
-//                      succeeds for an approval-intent request; read and
-//                      consumed by the checkout retry.
+//   approvalReceipts — HITL approval evidence: code → { sub, summary,
+//                      approved_at, consumed }. Written by the broker when
+//                      a CIBA poll succeeds for an approval-intent request;
+//                      read and consumed by the checkout retry. `summary`
+//                      is the order snapshot taken at ceremony START (before
+//                      the flow's display fetch can consume the stash), so
+//                      the receipt attests WHAT was approved — the checkout
+//                      retry forwards it to P1AZ alongside the live cart and
+//                      the policy compares the two (content binding).
 //
 // Both maps share one reference-code space (the code IS the pointer that
 // travels to the flow / back with the retry). In-memory, single-instance
@@ -62,12 +67,23 @@ export function takeStepUpContext(code) {
   return ctx;
 }
 
+// Non-destructive read — used by the broker to snapshot the approved
+// transaction at ceremony START (before the flow's one-shot display fetch
+// can consume the stash). Read-only by design: the display fetch keeps its
+// one-shot semantics.
+export function peekStepUpContext(code) {
+  const ctx = stepUpContexts.get(code);
+  if (!ctx) return null;
+  const { stashed_at, ...summary } = ctx;
+  return summary;
+}
+
 // ── Approval receipts (written by the broker on CIBA approval, read and
 //    consumed by the checkout retry) ─────────────────────────────────────
 
-export function recordApproval(code, sub) {
+export function recordApproval(code, sub, summary = null) {
   pruneMap(approvalReceipts);
-  approvalReceipts.set(code, { sub, approved_at: Date.now(), consumed: false });
+  approvalReceipts.set(code, { sub, summary, approved_at: Date.now(), consumed: false });
 }
 
 export function getApproval(code) {
@@ -79,12 +95,14 @@ export function getApproval(code) {
 // calls this; on a terminal-policy-denied or infra-failure retry, the
 // receipt stays burned either way (an approval is single-use by design:
 // the human approved ONE attempt, not "retry until PERMIT").
-// Returns { ok, reason } for precise errors.
+// Returns { ok, reason, summary } — summary is the order snapshot taken at
+// ceremony start (null for sign-in/step-up ceremonies), letting the caller
+// prove content binding: what was approved vs what is being charged.
 export function consumeApproval(code, sub) {
   const r = approvalReceipts.get(code);
   if (!r) return { ok: false, reason: "unknown_or_expired" };
   if (r.consumed) return { ok: false, reason: "already_used" };
   if (sub && r.sub !== sub) return { ok: false, reason: "subject_mismatch" };
   r.consumed = true;
-  return { ok: true, approved_at: r.approved_at };
+  return { ok: true, approved_at: r.approved_at, summary: r.summary ?? null };
 }

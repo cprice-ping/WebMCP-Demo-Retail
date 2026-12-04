@@ -40,7 +40,7 @@
 
 import { Router } from "express";
 import { randomUUID } from "crypto";
-import { takeStepUpContext, recordApproval } from "../lib/stepup-store.js";
+import { peekStepUpContext, takeStepUpContext, recordApproval } from "../lib/stepup-store.js";
 
 const router = Router();
 
@@ -204,6 +204,17 @@ router.post("/start", async (req, res) => {
     const interval  = Number(data.interval) || 5;
     const expiresIn = Number(data.expires_in) || 300;
 
+    // Content binding: snapshot the approved transaction NOW, at ceremony
+    // start — the DaVinci flow's display fetch (/context/:code) is one-shot
+    // and would otherwise consume the stash before approval lands. The
+    // snapshot rides the ceremony entry and is written into the approval
+    // receipt (recordApproval below), so the checkout retry can forward
+    // "what the human approved" to P1AZ next to "what is being charged".
+    // Best-effort: sign-in ceremonies have no step_up_code (no snapshot),
+    // and an expired/unknown code just snapshots null — the receipt then
+    // carries no summary and P1AZ falls back to receipt-presence semantics.
+    const approvedSummary = stepUpCode ? peekStepUpContext(stepUpCode) : null;
+
     pendingRequests.set(requestId, {
       auth_req_id: data.auth_req_id,
       interval,
@@ -220,6 +231,7 @@ router.post("/start", async (req, res) => {
       intent,
       step_up_code: stepUpCode || null,
       expected_sub: typeof req.body?.expected_sub === "string" ? req.body.expected_sub : null,
+      approved_summary: approvedSummary,
     });
 
     console.log(`[auth] CIBA started — request_id: ${requestId}, login_hint: ${email}, intent: ${intent}${stepUpCode ? `, code: ${stepUpCode}` : ""}`);
@@ -291,9 +303,11 @@ router.get("/status", async (req, res) => {
       // Approval intent: the ceremony is now EVIDENCE, not a session.
       // The token itself is retained on the entry for audit but the
       // checkout retry validates against the receipt recorded here —
-      // the receipt is the one-shot, sub-bound approval record.
+      // the receipt is the one-shot, sub-bound approval record, now
+      // carrying the order snapshot taken at ceremony start so the
+      // policy can bind the approval to the transaction's contents.
       if (entry.intent === "approval" && entry.step_up_code) {
-        recordApproval(entry.step_up_code, sub);
+        recordApproval(entry.step_up_code, sub, entry.approved_summary ?? null);
         // The flow already fetched (and consumed) the order summary from
         // /context/:code; nothing further needed here beyond the receipt.
       }

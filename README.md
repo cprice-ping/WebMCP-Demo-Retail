@@ -442,8 +442,20 @@ Create these attributes under **Authorize → Trust Framework → Attributes →
 | `tokenIssuedAt` | String | Every request (epoch seconds — token age) |
 | `otpCode` | String | Second pass only (MFA verification) |
 | `deviceAuthenticationId` | String | Second pass only (MFA verification) |
+| `hitlApproved` | String | HITL retries only — `"true"` when a valid receipt was consumed |
+| `approvalCode` | String | HITL retries only — pointer to the approved transaction |
+| `approvedOrderTotal` | String | HITL retries only — what the human approved (receipt snapshot) |
+| `approvedOrderItems` | String | HITL retries only — item count the human approved |
 
 In decision endpoint parameters these are referenced as e.g. `Request.clientId` (folder path + attribute name).
+
+### Content binding — approving *this* transaction
+
+The approval receipt carries an order snapshot taken at ceremony **start** (before the DaVinci flow's one-shot display fetch), so the receipt attests *what* was approved, not just that a human said yes. The checkout retry forwards both sides of the comparison to the decision endpoint — `approvedOrderTotal`/`approvedOrderItems` (what the human saw on their device) next to `orderTotal`/`orderItemCount` (what is being charged now) — and **the policy owns the match**:
+
+> **Second-pass rule condition:** `Request.hitlApproved == "true"` AND `Request.approvedOrderTotal == Request.orderTotal` AND `Request.approvedOrderItems == Request.orderItemCount` → `PERMIT`. Any mismatch → `DENY`.
+
+This closes the substitution window: the cart is mutable between ceremony and retry (the store tools stay registered), so a cart that changed after approval presents totals that no longer match the snapshot — the deny terminates the retry (the receipt is consumed on the attempt), and a legitimate retry runs a fresh ceremony whose snapshot reflects the new cart. The server does not pre-judge the match; it hands the policy the evidence and the claim, and P1AZ does the validation as part of transaction decisioning.
 
 ### Policy — example rules
 
@@ -513,7 +525,7 @@ A **third confidential CIBA app** whose ceremony is transaction approval, not si
 
 Credentials are passed via `HITL_CLIENT_ID` / `HITL_CLIENT_SECRET` env vars. When set, checkout `hitl-required` ceremonies run under this client; when unset they fall back to the headless client (acr_values routing via `HITL_ACR_VALUES` is the other alternative — see `server/.env.example`).
 
-**Why a dedicated client:** the ceremony token's `client_id` is the AS-asserted "this token exists because a human approved a transaction" — P1AZ can condition on it anywhere the token is presented, and the Token Inspector reads it the same way. The ceremony token itself never becomes a session Bearer: it stays in the broker as evidence, and only the one-shot, sub-bound receipt (validated against `Request.hitlApproved`) reaches the policy.
+**Why a dedicated client:** the ceremony token's `client_id` is the AS-asserted "this token exists because a human approved a transaction" — P1AZ can condition on it anywhere the token is presented, and the Token Inspector reads it the same way. The ceremony token itself never becomes a session Bearer: it stays in the broker as evidence, and only the one-shot, sub-bound receipt (validated against `Request.hitlApproved`) reaches the policy — carrying the order snapshot the policy compares against the live cart (see Content binding above).
 
 ---
 

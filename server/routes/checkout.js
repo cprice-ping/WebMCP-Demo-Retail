@@ -131,6 +131,7 @@ router.post("/", async (req, res) => {
   // valid one is forwarded to P1AZ as evidence (Request.hitlApproved) so
   // the policy still owns the decision. One-shot — replay fails here.
   let hitlApproved = false;
+  let approvedSummary = null;
   if (approvalCode) {
     const verdict = consumeApproval(approvalCode, claims.sub);
     if (!verdict.ok) {
@@ -146,7 +147,8 @@ router.post("/", async (req, res) => {
       });
     }
     hitlApproved = true;
-    console.log(`[checkout] HITL approval receipt consumed — code: ${approvalCode}, sub: ${maskSubject(claims.sub)}`);
+    approvedSummary = verdict.summary; // order snapshot taken at ceremony start
+    console.log(`[checkout] HITL approval receipt consumed — code: ${approvalCode}, sub: ${maskSubject(claims.sub)}${approvedSummary ? `, approved total: ${approvedSummary.order_total}` : ", no summary"}`);
   }
 
   // ── 4. PingOne Authorize decision ───────────────────────────
@@ -188,6 +190,22 @@ router.post("/", async (req, res) => {
     // HITL approval evidence — "true" only when a valid, unconsumed approval
     // receipt was validated above. The policy decides whether that suffices.
     ...(hitlApproved && { "Request.hitlApproved": "true" }),
+    // Content binding — the two sides of the comparison, handed to the
+    // policy so IT owns the match (P1AZ does better validation as part of
+    // transaction decisioning, rather than the RP asserting a boolean):
+    //   Request.approvalCode        — the pointer to the approved transaction
+    //   Request.approvedOrderTotal  — what the human saw at ceremony time
+    //   Request.approvedOrderItems  — item count the human approved
+    // versus Request.orderTotal / Request.orderItemCount — the live retry.
+    // Policy rule shape (second pass): hitlApproved == "true" AND
+    // approvedOrderTotal == orderTotal AND approvedOrderItems == orderItemCount
+    // → PERMIT; mismatch → DENY (the receipt is already consumed, so the
+    // retry terminates — the agent must run a fresh ceremony on the new cart).
+    ...(hitlApproved && approvedSummary && {
+      "Request.approvalCode":       String(approvalCode),
+      "Request.approvedOrderTotal": String(approvedSummary.order_total ?? ""),
+      "Request.approvedOrderItems": String(approvedSummary.item_count ?? ""),
+    }),
   };
 
   let decision;
