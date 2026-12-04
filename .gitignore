@@ -10,3 +10,6 @@ server/k8s/secret.yaml
 .letta/
 .impeccable/
 WebMCP Early Preview.md
+
+# Test screenshots
+auth-error.png
