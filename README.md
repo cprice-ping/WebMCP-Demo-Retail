@@ -35,6 +35,10 @@ The browser hard-checks only `exp`. Signature, `aud`, `client_id`, and `scope` a
 
 ## Architecture
 
+![Auth architecture diagram](docs/architecture.svg)
+
+*The approval-evidence chain: checkout deny → CIBA ceremony via the auth broker → human approval out-of-band → one-shot receipt → `Request.hitlApproved` on the re-decision.*
+
 ```
 Browser
 ├── index.html          UI shell (login, store, cart, tool console, token inspector)
