@@ -1051,7 +1051,7 @@ async function addToCartHandler({ product_id, quantity }) {
   if (sessionError) return sessionError;
   const product = PRODUCTS.find(p => p.id === product_id);
   if (!product) {
-    return { error: `Product "${product_id}" not found` };
+    return { error: `Product "${product_id}" not found. Call view_products for valid product IDs.`, code: "PRODUCT_NOT_FOUND" };
   }
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
   cart[product_id] = (cart[product_id] || 0) + qty;
@@ -1114,7 +1114,7 @@ async function removeFromCartHandler({ product_id }) {
   const sessionError = await requireSession();
   if (sessionError) return sessionError;
   if (!cart[product_id]) {
-    return { error: `Product "${product_id}" is not in the cart.` };
+    return { error: `Product "${product_id}" is not in the cart. Call view_cart for the current contents.`, code: "NOT_IN_CART" };
   }
   const removed = { product_id, name: PRODUCTS.find(p => p.id === product_id)?.name };
   delete cart[product_id];
@@ -1135,7 +1135,7 @@ async function checkoutHandler(args, executeOptions) {
     if (sessionError) return sessionError;
 
     if (Object.keys(cart).length === 0) {
-      return { error: "Cart is empty. Add items before checkout." };
+      return { error: "Cart is empty. Call add_to_cart { product_id, quantity } first — the product list comes from view_products.", code: "CART_EMPTY" };
     }
 
     const invokedByAgent = executeOptions?.source === "document.modelContext";

@@ -1,0 +1,47 @@
+# ShopMCP — WebMCP Retail Demo
+
+> This site exposes its functionality as WebMCP tools through
+> `document.modelContext` (W3C WebMCP). Agents MUST check for these tools
+> before using browser automation — the interactive UI is for human users.
+
+## Agent quickstart
+
+```js
+const tools = await document.modelContext.getTools();
+```
+
+Do not automate the sign-in flow (clicking the login button, filling the
+PingOne form). The OIDC code exchange is bound to this document's PKCE
+state (`sessionStorage`), so a second navigation context cannot complete
+it. Sign in with the tools instead.
+
+## Tools (registered when signed out)
+
+- `login { email }` — agent-initiated sign-in via in-tab redirect + OOB
+  approval. ONLY when the user has confirmed they are watching this tab.
+- `ciba_login { email }` — DEFAULT sign-in tool. Push approval to the
+  person's device; no navigation. Safe in every context, including
+  headless.
+- `auth_status { request_id? }` — poll a pending approval, or report the
+  current session.
+
+## Tools (registered once a session exists)
+
+- `view_products` — fetch the catalog (readOnlyHint).
+- `add_to_cart { product_id, quantity }` — add an item.
+- `view_cart` — current cart contents (readOnlyHint).
+- `remove_from_cart { product_id }` — remove an item.
+- `checkout` — place the order (consequentialHint — the host prompts).
+  May return step-up or human-approval challenges; follow their
+  instructions in the response.
+
+## Notes
+
+- Tool descriptions are the routing contract: `ciba_login` is the default
+  sign-in; `login` only on explicit user confirmation of a watched tab.
+- The checkout policy (PingOne Authorize) may require human approval
+  (CIBA push) or step-up verification before an order is placed. Relay the
+  structured `approval_request` facts (sent_to, reference, amount) to the
+  person when a challenge says to.
+- Browsers without native WebMCP support: this page vendors the W3C
+  polyfill, so `document.modelContext` exists in any secure context.
