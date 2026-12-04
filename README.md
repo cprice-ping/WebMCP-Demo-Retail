@@ -61,6 +61,20 @@ Browser
 
 ---
 
+## Why WebMCP (and not an MCP server)?
+
+The obvious alternative — expose catalog/cart/checkout as a standalone MCP server — was a deliberate pass for this demo. The reasoning is about where identity comes from.
+
+**Connection by navigation, not configuration.** An MCP server connects through setup: a URL and credentials configured into the agent host, per user, per host, per server. WebMCP connects when the page loads — an agent that arrives with a person shares the session that person already has. The URL is the connection string. The publisher does the integration work once; every visitor's agent gets the tool surface for free. For consumer agents arriving by link, that's the difference between "it just works" and an install step most people will never perform.
+
+**Agents are session modes, not principals.** A consumer agent has no durable identifier of its own — it doesn't need one until it accesses a service, and at that boundary identity is conferred by how the session was established. Here that's the `client_id` the page chose: human, companion, headless, or approval client. Policy never asks "who is this agent"; it asks "which context is this session riding in." The four-client split is the entire identity vocabulary — no separate agent OAuth layer, which is the demo's core thesis.
+
+**Why not run both?** For owned, known consumers — your own agent fleet, CI, partner hosts — an MCP server is reasonable: each agent can hold a durable identifier and take part in a delegation chain (`act.sub` / OBO). That machinery is a poor fit for the consumer path, and it's actively hostile to the HITL ceremony: an MCP server initiating CIBA does so as *itself*, so the ceremony token's `client_id` is the proxy's and every agent looks identical to policy — and exchanging ceremony tokens through delegation hops launders the one bit of provenance the design exists to produce. This architecture has zero token-exchange hops: the session token is inherited, never exchanged, and the ceremony token never circulates — the evidence that crosses from ceremony to checkout is a one-shot, sub-bound server receipt. The receipt replaces the absent agent identity as the accountability anchor: what P1AZ trusts is an approved event, not an agent principal.
+
+**What navigation-as-connection costs.** The zero-setup property is why the hard problems live where they do. Tool discovery is a norm rather than a protocol, so the page advertises itself (llms.txt, meta hints, an invisible DOM directive, `waitForToolsUntil`). In-page tools can't hold secrets, so the CIBA broker is server-side. Tools exist only while the page is open — no background or scheduled operation. If a headless-host `shopmcp-mcp` server is ever added, it should call the same broker and share the same policy: a service entrance for known consumers, behind a building whose front door is the URL.
+
+---
+
 ## The Tools
 
 | Tool | Type | Auth required | Notes |
