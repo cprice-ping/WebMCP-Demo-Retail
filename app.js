@@ -2259,4 +2259,14 @@ async function boot() {
   showView("login");
 }
 
-boot();
+// ── Tool-readiness signal ──────────────────────────────────────
+// WebMCP's producer-side discovery aid: waitForToolsUntil(promise) tells a
+// compatible host "this document is still assembling its tool set — defer
+// your first tool observation until this settles." Without it, a fast agent
+// can observe the page mid-boot and see zero/partial tools, then never
+// re-query (the spec does NOT guarantee toolchange-triggered rediscovery).
+// boot() is the single lifecycle gate: whichever branch it takes — callback,
+// signed-out, or mountApp — the tool set is final when it settles.
+// Optional API: guarded because the polyfill (0.1.1) predates it.
+const toolsReady = boot();
+try { document.modelContext?.waitForToolsUntil?.(toolsReady); } catch (_) { /* older impls */ }
