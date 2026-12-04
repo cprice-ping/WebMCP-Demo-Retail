@@ -73,6 +73,8 @@ The obvious alternative — expose catalog/cart/checkout as a standalone MCP ser
 
 **What navigation-as-connection costs.** The zero-setup property is why the hard problems live where they do. Tool discovery is a norm rather than a protocol, so the page advertises itself (llms.txt, meta hints, an invisible DOM directive, `waitForToolsUntil`). In-page tools can't hold secrets, so the CIBA broker is server-side. Tools exist only while the page is open — no background or scheduled operation. If a headless-host `shopmcp-mcp` server is ever added, it should call the same broker and share the same policy: a service entrance for known consumers, behind a building whose front door is the URL.
 
+**The agent is the aggregator, not the service.** The open-world story above is also the answer to "agents are scary and need controlling." People adopt agents because the web became too complex; when a checkout is hostile — forced account creation, coupon mazes, dark patterns — that's a service-side failure, and solving it by surveilling the customer's agent protects the wrong side. But an aggregator can scrape (CUA driving a hostile checkout blind) or be *invited*. WebMCP tools are the merchant's seat at the agentic table: the storefront is exposed deliberately, in the merchant's own vocabulary, so the agent consumes the menu rather than guessing at the kitchen. And the legitimate control lives in the transaction, not the agent: policy gates every request, and where the stakes warrant, a human approves the specific purchase (the HITL ceremony) — control that needs no agent identity, only a person's per-transaction yes.
+
 ---
 
 ## The Tools
