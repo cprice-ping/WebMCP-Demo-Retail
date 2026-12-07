@@ -39,6 +39,22 @@ The browser hard-checks only `exp`. Signature, `aud`, `client_id`, and `scope` a
 
 *The approval-evidence chain: checkout deny → CIBA ceremony via the auth broker → human approval out-of-band → one-shot receipt → `Request.hitlApproved` on the re-decision.*
 
+### Checkout event — why this pattern is trustworthy despite the perceived client-side risk
+
+![Checkout sequence](docs/checkout-sequence.svg)
+
+A fair worry about in-page tools: the agent runs in the page's script context, and `sessionStorage` isn't a safe. In this demo it doesn't need to be. The trust boundary follows *where each actor can actually assert facts*:
+
+| Actor | What it controls | What it cannot assert |
+|---|---|---|
+| **Agent** | Which tool, when; the cart contents | The `approvalCode` — it rides in the tool's page code (`checkoutPost`), never as an agent argument |
+| **Browser / sessionStorage** | An opaque 6-char pointer between calls | Nothing authoritative — every check (exists, sub-bound, one-shot) runs server-side against broker state |
+| **WebMCP tool** | Where the code travels in-page; the request body | Receipt validity — the tool can't mint a receipt; only a completed CIBA ceremony (under the approval client) writes one |
+| **Server** (checkout route + broker) | Mints the code at deny; validates+burns the receipt; records the order snapshot at ceremony start | The human's decision — the ceremony token must come back with the right `sub` before any receipt exists; the receipt is one-shot and burns either way |
+| **P1AZ** | The final conversion — compares the approved snapshot (`approvedOrderTotal`) to the live retry (`orderTotal`) | Nothing to defer to — this is where DENY+HITL actually becomes PERMIT |
+
+The upshot: the agent could tamper with session storage, mutate the cart mid-ceremony, replay a code, or present someone else's reference — each one fails at a specific server-side gate (`unknown_or_expired`, `subject_mismatch`, `already_used`, or a P1AZ content-mismatch), and none of it converts into an unauthorized permit. The client carries pointers; only the broker, the AS, and the sub-bound, one-shot, content-bound receipt carry convictions. This is the same discipline the whole demo runs on: **agent-supplied context is a request, never evidence.**
+
 ```
 Browser
 ├── index.html          UI shell (login, store, cart, tool console, token inspector)

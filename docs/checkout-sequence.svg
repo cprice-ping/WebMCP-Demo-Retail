@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1180" width="1400" height="1180" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <style>
+      text { fill: #212936; }
+      .lifeline { stroke: #b9c2cf; stroke-width: 1.5; stroke-dasharray: 4 4; }
+      .actor_box { fill: #ffffff; stroke: #b9c2cf; stroke-width: 1.25; }
+      .actor_name { font-family: 'Space Grotesk', Inter, sans-serif; font-size: 14px; font-weight: 600; }
+      .actor_sub { font-family: 'IBM Plex Mono', monospace; font-size: 10px; fill: #66707f; }
+      .msg_solid { stroke: #3d4654; stroke-width: 1.5; marker-end: url(#arrow); }
+      .msg_dashed { stroke: #66707f; stroke-width: 1.5; stroke-dasharray: 4 3; marker-end: url(#arrowGray); }
+      .msg_accent { stroke: #0d7a72; stroke-width: 1.8; marker-end: url(#arrowAccent); }
+      .msg_label { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; fill: #3d4654; }
+      .msg_note { font-family: 'IBM Plex Mono', monospace; font-size: 9.5px; fill: #66707f; }
+      .state_box { fill: #ddeeed; stroke: #0d7a72; stroke-width: 1.25; }
+      .state_label { font-family: 'IBM Plex Mono', monospace; font-size: 9.5px; fill: #0d7a72; font-weight: 500; }
+      .self_box { fill: #eef1f5; stroke: #b9c2cf; stroke-width: 1; }
+      .self_label { font-family: 'IBM Plex Mono', monospace; font-size: 9px; fill: #66707f; }
+      .phase { font-family: 'Space Grotesk', Inter, sans-serif; font-size: 11px; font-weight: 600; fill: #66707f; letter-spacing: .08em; text-transform: uppercase; }
+      .phase_line { stroke: #e3e7ec; stroke-width: 1; }
+      .trust_note { font-family: 'IBM Plex Mono', monospace; font-size: 10px; fill: #0d7a72; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#3d4654"/>
+    </marker>
+    <marker id="arrowGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#66707f"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#0d7a72"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1400" height="1080" fill="#f5f6f8"/>
+
+  <!-- Lifelines: x positions -->
+  <!-- Agent=140  Tool=380  Browser(Page JS)=620  Server=880  PingOne/Broker=1140 -->
+  <line class="lifeline" x1="140" y1="110" x2="140" y2="1020"/>
+  <line class="lifeline" x1="380" y1="110" x2="380" y2="1020"/>
+  <line class="lifeline" x1="620" y1="110" x2="620" y2="1020"/>
+  <line class="lifeline" x1="880" y1="110" x2="880" y2="1020"/>
+  <line class="lifeline" x1="1140" y1="110" x2="1140" y2="1020"/>
+
+  <!-- Actor boxes (top) -->
+  <rect class="actor_box" x="60" y="40" width="160" height="58" rx="8"/>
+  <text class="actor_name" x="140" y="64" text-anchor="middle">Agent</text>
+  <text class="actor_sub" x="140" y="82" text-anchor="middle">Goose / any host</text>
+
+  <rect class="actor_box" x="290" y="40" width="180" height="58" rx="8"/>
+  <text class="actor_name" x="380" y="64" text-anchor="middle">WebMCP Tool</text>
+  <text class="actor_sub" x="380" y="82" text-anchor="middle">checkoutHandlerAgent</text>
+
+  <rect class="actor_box" x="510" y="40" width="220" height="58" rx="8"/>
+  <text class="actor_name" x="620" y="64" text-anchor="middle">Browser (page JS)</text>
+  <text class="actor_sub" x="620" y="82" text-anchor="middle">sessionStorage · DOM</text>
+
+  <rect class="actor_box" x="790" y="40" width="180" height="58" rx="8"/>
+  <text class="actor_name" x="880" y="64" text-anchor="middle">Server (API)</text>
+  <text class="actor_sub" x="880" y="82" text-anchor="middle">checkout route</text>
+
+  <rect class="actor_box" x="1040" y="40" width="220" height="58" rx="8"/>
+  <text class="actor_name" x="1140" y="64" text-anchor="middle">Broker + P1AZ</text>
+  <text class="actor_sub" x="1140" y="82" text-anchor="middle">CIBA client · decision</text>
+
+  <line class="phase_line" x1="40" y1="124" x2="1360" y2="124"/>
+
+  <!-- ========== PHASE 1: First attempt ========== -->
+  <text class="phase" x="60" y="146">1 — first attempt</text>
+
+  <!-- Agent → Tool: call checkout -->
+  <line class="msg_solid" x1="140" y1="180" x2="380" y2="180"/>
+  <text class="msg_label" x="150" y="174">call checkout (cart A: $89)</text>
+  <text class="msg_note" x="150" y="195">agent never passes approvalCode — the tool owns it</text>
+
+  <!-- Tool self: cart summary -->
+  <rect class="self_box" x="384" y="208" width="208" height="44" rx="6"/>
+  <text class="self_label" x="392" y="226">cartSummary() → order A</text>
+  <text class="self_label" x="392" y="240">parseJwt(access_token) sub</text>
+
+  <!-- Tool → Server: POST /checkout -->
+  <line class="msg_solid" x1="380" y1="282" x2="880" y2="282"/>
+  <text class="msg_label" x="396" y="276">POST /checkout</text>
+  <text class="msg_note" x="396" y="299">checkoutPost: reads sessionStorage["hitl_approval_code"]</text>
+  <text class="msg_note" x="396" y="312">(1st attempt: key absent → no approvalCode in body)</text>
+
+  <!-- Server → P1AZ: decision -->
+  <line class="msg_solid" x1="880" y1="346" x2="1140" y2="346"/>
+  <text class="msg_label" x="892" y="340">validate Bearer (JWKS) → decision request</text>
+
+  <!-- P1AZ → Server: DENY + hitl-required -->
+  <line class="msg_dashed" x1="1140" y1="386" x2="880" y2="386"/>
+  <text class="msg_label" x="892" y="380">DENY + statement "hitl-required"</text>
+
+  <!-- Server self: stash -->
+  <rect class="self_box" x="770" y="400" width="220" height="56" rx="6"/>
+  <text class="self_label" x="780" y="418">stashStepUpContext(order A)</text>
+  <text class="self_label" x="780" y="432">→ mints code K7P2QX</text>
+  <text class="self_label" x="780" y="446">record { sub, order A snapshot }</text>
+
+  <!-- Server → Tool: 202 denied + code -->
+  <line class="msg_dashed" x1="880" y1="482" x2="380" y2="482"/>
+  <text class="msg_label" x="396" y="476">202 { denied: true, step_up_code: "K7P2QX" }</text>
+
+  <!-- Tool → Agent: HITL_REQUIRED challenge -->
+  <line class="msg_dashed" x1="380" y1="522" x2="140" y2="522"/>
+  <text class="msg_label" x="150" y="516">{ challenge: "HITL_REQUIRED", reference: K7P2QX, amount: $89 }</text>
+  <text class="msg_note" x="150" y="538">RELAY approval_request facts to the person</text>
+
+  <line class="phase_line" x1="40" y1="556" x2="1360" y2="556"/>
+
+  <!-- ========== PHASE 2: CIBA ceremony ========== -->
+  <text class="phase" x="60" y="578">2 — CIBA ceremony (tool-managed, agent never in approval path)</text>
+
+  <!-- Tool → Broker: auth/start -->
+  <line class="msg_accent" x1="380" y1="606" x2="1140" y2="606"/>
+  <text class="msg_label" x="396" y="600">POST /auth/start { intent: "approval", step_up_code: K7P2QX, expected_sub }</text>
+  <text class="msg_note" x="396" y="623">broker snapshots order A NOW (peek, before display fetch can consume)</text>
+
+  <!-- Broker self: cibaAuthorization + DV flow -->
+  <rect class="self_box" x="1144" y="636" width="200" height="76" rx="6"/>
+  <text class="self_label" x="1152" y="654">/as/cibaAuthorization</text>
+  <text class="self_label" x="1152" y="668">approval client, client_secret_basic</text>
+  <text class="self_label" x="1152" y="682">binding_message = "K7P2QX" (≤8 chars)</text>
+  <text class="self_label" x="1152" y="700">① DV flow: GET /context/K7P2QX (one-shot)</text>
+
+  <!-- Push to human — diagonal label near broker box -->
+  <text class="trust_note" x="1144" y="728">↓ push to human's device  —  human taps APPROVE</text>
+  <text class="trust_note" x="1144" y="744">↓ Return CIBA Success → token issued</text>
+
+  <!-- Broker self: recordApproval -->
+  <rect class="self_box" x="1144" y="756" width="200" height="54" rx="6"/>
+  <text class="self_label" x="1152" y="774">poll returns token (intent: approval)</text>
+  <text class="self_label" x="1152" y="788">recordApproval(K7P2QX, sub, orderSnapshot)</text>
+  <text class="self_label" x="1152" y="802">ceremony token stays in broker as evidence</text>
+
+  <!-- Agent → Tool: poll auth_status -->
+  <text class="msg_label" x="150" y="826">agent: auth_status { request_id }</text>
+  <line class="msg_solid" x1="140" y1="830" x2="380" y2="830"/>
+  <line class="msg_solid" x1="380" y1="848" x2="1140" y2="848"/>
+  <line class="msg_dashed" x1="1140" y1="866" x2="380" y2="866"/>
+  <text class="msg_note" x="396" y="862">{ status: "approved", step_up_code: K7P2QX }</text>
+
+  <!-- Tool → Browser: store code -->
+  <line class="msg_accent" x1="380" y1="892" x2="620" y2="892"/>
+  <text class="msg_label" x="396" y="886">sessionStorage["hitl_approval_code"] = K7P2QX</text>
+  <text class="msg_note" x="396" y="909">agent is TOLD: "call checkout again, send nothing extra"</text>
+
+  <!-- Tool → Agent: relay -->
+  <line class="msg_dashed" x1="380" y1="932" x2="140" y2="932"/>
+  <text class="msg_label" x="150" y="926">"human approved" → re-call checkout</text>
+
+  <line class="phase_line" x1="40" y1="950" x2="1360" y2="950"/>
+
+  <!-- ========== PHASE 3: Retry with receipt ========== -->
+  <text class="phase" x="60" y="972">3 — retry (agent sends nothing extra; trust decisions all server-side)</text>
+
+  <!-- Agent → Tool: call checkout again -->
+  <line class="msg_solid" x1="140" y1="996" x2="380" y2="996"/>
+  <text class="msg_label" x="150" y="990">call checkout (same cart A: $89)</text>
+  <text class="msg_note" x="150" y="1013">agent sends no code — it's not an argument; the tool attaches it</text>
+
+  <!-- Tool → Server: checkoutPost reads storage and attaches -->
+  <rect class="self_box" x="290" y="1022" width="236" height="42" rx="6"/>
+  <text class="self_label" x="298" y="1040">checkoutPost: reads sessionStorage["hitl_approval_code"]</text>
+  <text class="self_label" x="298" y="1054">→ appends approvalCode=K7P2QX to POST body (then clears it)</text>
+
+  <!-- Tool → Server: POST /checkout with approvalCode -->
+  <line class="msg_accent" x1="526" y1="1043" x2="880" y2="1043"/>
+  <text class="msg_label" x="540" y="1037">POST /checkout { cart A, approvalCode: K7P2QX }</text>
+
+  <!-- Server self: consumeApproval + build comparison -->
+  <rect class="self_box" x="656" y="1060" width="340" height="18" rx="4"/>
+  <text class="self_label" x="660" y="1074">consumeApproval → burns receipt, retrieves approved snapshot</text>
+
+  <!-- Server → P1AZ: decision with evidence -->
+  <text class="msg_note" x="640" y="1100" font-size="10">decision request carries BOTH sides:</text>
+  <text class="trust_note" x="640" y="1116">hitlApproved=true · approvalCode · approvedOrderTotal="89" · orderTotal="89"</text>
+  <line class="msg_accent" x1="880" y1="1122" x2="1140" y2="1122"/>
+  <text class="msg_label" x="892" y="1140" font-size="10">policy compares → PERMIT (or DENY if mismatch)</text>
+
+</svg>
