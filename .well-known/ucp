@@ -1,0 +1,35 @@
+{
+  "ucp": {
+    "version": "2026-08-25",
+    "services": {},
+    "payment_handlers": {},
+    "capabilities": {
+      "dev.ucp.shopping.checkout": [
+        {
+          "version": "2026-08-25",
+          "spec": "https://ucp.dev/2026-08-25/specification/shopping/checkout",
+          "schema": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json",
+          "transports": {
+            "webmcp": {
+              "description": "Checkout operations are exposed as WebMCP tools on this page (view_products, add_to_cart, view_cart, remove_from_cart, checkout) via document.modelContext. Tool results carry the UCP response envelope. Escalation (requires_buyer_review) is realized as a CIBA push approval to the person's device instead of a continue_url handoff.",
+              "discovery": "document.modelContext.getTools()"
+            }
+          }
+        }
+      ],
+      "dev.ucp.shopping.cart": [
+        {
+          "version": "2026-08-25",
+          "spec": "https://ucp.dev/2026-08-25/specification/shopping/cart",
+          "schema": "https://ucp.dev/2026-08-25/schemas/shopping/cart.json",
+          "transports": {
+            "webmcp": {
+              "description": "Cart operations are exposed as WebMCP tools (add_to_cart, view_cart, remove_from_cart) on this page via document.modelContext.",
+              "discovery": "document.modelContext.getTools()"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

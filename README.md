@@ -444,6 +444,47 @@ Update `ALLOWED_ORIGIN` in [server/k8s/deployment.yaml](server/k8s/deployment.ya
 
 ---
 
+## UCP-shaped tool responses
+
+Cart and checkout tool results carry the [UCP](https://ucp.dev/) (Universal Commerce Protocol) object model — the standardized commerce response contract developed across the industry (Google, Shopify, Walmart, Etsy, and others). UCP defines what checkout responses *mean* — statuses, message severities, escalation semantics — independent of how the merchant implements them and how the agent reaches them. This demo makes the WebMCP tools a **UCP transport**: the same envelope a UCP platform agent would receive over REST is what an in-browser agent reads from the tool result. (UCP's defined transports are REST, MCP, A2A, and an embedded protocol; no browser binding existed — `.well-known/ucp` on this site advertises the WebMCP one.)
+
+What the agent sees:
+
+```json
+// add_to_cart / view_cart / remove_from_cart →
+{ "ucp": { "version": "2026-08-25", "status": "success",
+           "capabilities": ["dev.ucp.shopping.checkout", "dev.ucp.shopping.cart"] },
+  "checkout": { "id": "chk_000001", "status": "incomplete", "currency": "USD",
+                "line_items": [{ "item": { "id": "h1", "title": "Headphones" }, "quantity": 2 }],
+                "totals": [{ "type": "total", "display_text": "Total", "amount": "89.00" }],
+                "links": [] } }
+
+// checkout, HITL required →  (our P1AZ interactive deny IS a UCP escalation)
+{ "ucp": { "version": "2026-08-25", "status": "success", "capabilities": ["…"] },
+  "checkout": { "id": "chk_000002", "status": "requires_escalation", "…": "…" },
+  "messages": [{ "type": "error", "code": "hitl_required",
+                 "severity": "requires_buyer_review",
+                 "content": "Human approval of this transaction ($89.00) is required…" }],
+  "challenge": "HITL_REQUIRED", "request_id": "…", "approval_request": { "…": "…" } }
+
+// checkout, permitted →
+{ "ucp": { "…": "…" }, "checkout": { "status": "completed", "order": { "id": "ORD-…", "total": 89 } }, "success": true }
+```
+
+The mapping:
+
+| Demo event | UCP expression |
+|---|---|
+| Cart operations | `checkout.status: incomplete` with authoritative `line_items`/`totals` |
+| P1AZ interactive deny (step-up / hitl-required) | `status: requires_escalation`, `messages[]` with severity `requires_buyer_review` |
+| P1AZ hard deny | `ucp.status: error`, message severity `unrecoverable` |
+| Order placed | `status: completed` + `order` object |
+| The CIBA ceremony | UCP's "trusted deterministic UI" finalization — **without** `continue_url`. UCP assumes the human can be handed a web page; a headless tab has none. The push approval is the escalation mechanism that works where the handoff can't — evidence-backed, business-witnessed |
+
+What deliberately did **not** change: the session+client_id identity model (UCP's OAuth identity-linking is its own layer; ours stays, and P1AZ conditions on it), the P1AZ decision point, the receipt/ceremony trust chain. UCP standardizes the shape of what the agent reads; the trust architecture underneath is untouched — the layering thesis in practice: every spec occupies its own layer and none conflicts.
+
+---
+
 ## PingOne Authorize Policy
 
 The checkout route uses a PingOne Authorize **Decision Endpoint** to evaluate every checkout request before processing the order. The policy receives request context as flat parameters under the `Request` Trust Framework namespace and user identity from `userContext`.

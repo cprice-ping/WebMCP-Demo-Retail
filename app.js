@@ -1103,6 +1103,76 @@ const ADD_TO_CART_DESCRIPTOR = {
   },
 };
 
+// ── UCP response envelope (ucp.dev — Universal Commerce Protocol) ──────────
+// The cart/checkout tool results carry the UCP object model so agents read a
+// STANDARD commerce dialect instead of this demo's bespoke one: checkout
+// semantics (statuses, messages with severities, escalation) come from UCP;
+// the transport is WebMCP tool results — an unclaimed binding this demo
+// demonstrates (see .well-known/ucp). Trust machinery underneath (P1AZ,
+// CIBA ceremony, receipts) is unchanged: UCP shapes what the agent SEES.
+const UCP_VERSION = "2026-08-25";
+const UCP_CAPABILITIES = { checkout: "dev.ucp.shopping.checkout", cart: "dev.ucp.shopping.cart" };
+
+function ucpEnvelope() {
+  return {
+    version: UCP_VERSION,
+    status: "success",
+    capabilities: Object.values(UCP_CAPABILITIES),
+  };
+}
+
+// Map a P1AZ interactive deny to UCP checkout status. Our challenges ARE
+// UCP escalations: requires_buyer_review = "human must approve/review via a
+// trusted surface" — here the CIBA push (the trusted deterministic UI), not
+// a continue_url handoff (headless tabs have no human browser to hand to).
+function ucpEscalationStatus() {
+  return "requires_escalation";
+}
+
+// Build a UCP-shaped checkout snapshot from the in-page cart.
+function ucpCheckoutSnapshot(status = "incomplete") {
+  const s = cartSummary();
+  return {
+    id: `chk_${orderSeq().padStart(6, "0")}`,
+    status,
+    currency: "USD",
+    line_items: s.items.map(i => ({
+      item: { id: i.product_id, title: i.name },
+      quantity: i.quantity,
+    })),
+    totals: [
+      { type: "total", display_text: "Total", amount: String(s.total.toFixed(2)) },
+    ],
+    links: [],
+  };
+}
+
+// Monotonic per-page sequence for checkout object ids (demo-unique is enough;
+// the authoritative ids are server-side order ids).
+function orderSeq() {
+  let n = Number(sessionStorage.getItem("ucp_seq") || "0") + 1;
+  sessionStorage.setItem("ucp_seq", String(n));
+  return n;
+}
+
+// Attach a UCP envelope + checkout context to a tool result without disturbing
+// the existing keys (challenge/approval_request/request_id stay — they are
+// the WebMCP-transport realization of UCP's escalation semantics).
+function withUcp(result, { status = "incomplete", messages = [], checkout = null } = {}) {
+  const env = ucpEnvelope();
+  if (status === "error") env.status = "error";
+  return {
+    ...result,
+    ucp: env,
+    ...(checkout && { checkout }),
+    ...(messages.length > 0 && { messages }),
+  };
+}
+
+function ucpMessage(code, severity, content) {
+  return { type: "error", code, severity, content };
+}
+
 async function addToCartHandler({ product_id, quantity }) {
   const sessionError = await requireSession();
   if (sessionError) return sessionError;
@@ -1113,11 +1183,14 @@ async function addToCartHandler({ product_id, quantity }) {
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
   cart[product_id] = (cart[product_id] || 0) + qty;
   renderCart();
-  return {
-    success: true,
-    added: { product_id, name: product.name, quantity: qty },
-    cart_summary: cartSummary(),
-  };
+  return withUcp(
+    {
+      success: true,
+      added: { product_id, name: product.name, quantity: qty },
+      cart_summary: cartSummary(),
+    },
+    { status: "incomplete", checkout: ucpCheckoutSnapshot("incomplete") }
+  );
 }
 
 // Tool: view_cart
@@ -1131,10 +1204,13 @@ const VIEW_CART_DESCRIPTOR = {
 async function viewCartHandler() {
   const sessionError = await requireSession();
   if (sessionError) return sessionError;
-  return {
-    ...cartSummary(),
-    item_count: Object.values(cart).reduce((n, qty) => n + qty, 0),
-  };
+  return withUcp(
+    {
+      ...cartSummary(),
+      item_count: Object.values(cart).reduce((n, qty) => n + qty, 0),
+    },
+    { status: "incomplete", checkout: ucpCheckoutSnapshot("incomplete") }
+  );
 }
 
 // Register the store tools once the user is signed in. Idempotent — safe to
@@ -1176,13 +1252,16 @@ async function removeFromCartHandler({ product_id }) {
   const removed = { product_id, name: PRODUCTS.find(p => p.id === product_id)?.name };
   delete cart[product_id];
   renderCart();
-  return { success: true, removed, cart_summary: cartSummary() };
+  return withUcp(
+    { success: true, removed, cart_summary: cartSummary() },
+    { status: "incomplete", checkout: ucpCheckoutSnapshot("incomplete") }
+  );
 }
 
 // Tool: checkout — registered dynamically via syncCartTools() when cart has items
 const CHECKOUT_DESCRIPTOR = {
     title: "Checkout",
-    description: "Places the current cart as an order via POST /api/checkout using the user's access_token as a Bearer credential. Requires an active user session and a non-empty cart. The host prompts the user for confirmation before this tool runs (consequentialHint). If the authorization policy requires step-up, the response carries { challenge: \"STEP_UP_REQUIRED\" }: in a redirect-authenticated session the tab navigates to the PingOne verification flow (person approves out-of-band, app reloads, cart restored — call this tool again); in a CIBA/broker session there is no navigation — an approval request is pushed to the person's device and you poll auth_status { request_id } until approved, then call this tool again.",
+    description: "Places the current cart as an order via POST /api/checkout using the user's access_token as a Bearer credential. Requires an active user session and a non-empty cart. The host prompts the user for confirmation before this tool runs (consequentialHint). Responses carry the UCP (Universal Commerce Protocol) envelope: completed on success; requires_escalation with a messages[] entry (severity requires_buyer_review) when the policy demands human approval or step-up; error + messages[] on a hard deny. If the authorization policy requires step-up, the response carries { challenge: \"STEP_UP_REQUIRED\" }: in a redirect-authenticated session the tab navigates to the PingOne verification flow (person approves out-of-band, app reloads, cart restored — call this tool again); in a CIBA/broker session there is no navigation — an approval request is pushed to the person's device and you poll auth_status { request_id } until approved, then call this tool again.",
     parameters: {},
     annotations: { consequentialHint: true },
 };
@@ -1353,30 +1432,42 @@ function checkoutHandlerAgent(args) {
             registerTool("auth_status", AUTH_STATUS_DESCRIPTOR, authStatusHandler);
           }
 
-          return {
-            challenge: "HITL_REQUIRED",
-            transport: "ciba",
-            step_up_code: stepUpCode || undefined,
-            // Operator-facing facts — relay these to the human verbatim so
-            // they can correlate the push notification on their device with
-            // this checkout (amount + reference code + which device).
-            approval_request: {
-              sent_to: email,
-              reference: stepUpCode || null,
-              amount: order.total,
-              expires_in_seconds: start.expires_in ?? 120,
+          return withUcp(
+            {
+              challenge: "HITL_REQUIRED",
+              transport: "ciba",
+              step_up_code: stepUpCode || undefined,
+              // Operator-facing facts — relay these to the human verbatim so
+              // they can correlate the push notification on their device with
+              // this checkout (amount + reference code + which device).
+              approval_request: {
+                sent_to: email,
+                reference: stepUpCode || null,
+                amount: order.total,
+                expires_in_seconds: start.expires_in ?? 120,
+              },
+              detail:
+                "The checkout requires human approval of this specific transaction. " +
+                `An approval request for $${order.total.toFixed(2)} (reference ${stepUpCode || "n/a"}) has been sent to ${email}'s device — ` +
+                "RELAY THIS to the person: they should check their device for the approval request and approve or deny it. " +
+                `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved or denied. ` +
+                "On approved, call checkout again — include nothing extra, the approval is bound server-side. " +
+                "On denied, the human declined: report that and stop. Do not retry the approval.",
+              statements: statementCodes,
+              request_id: start.request_id,
+              pending_order: { total: order.total, item_count: order.items.reduce((n, i) => n + i.quantity, 0) },
             },
-            detail:
-              "The checkout requires human approval of this specific transaction. " +
-              `An approval request for $${order.total.toFixed(2)} (reference ${stepUpCode || "n/a"}) has been sent to ${email}'s device — ` +
-              "RELAY THIS to the person: they should check their device for the approval request and approve or deny it. " +
-              `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved or denied. ` +
-              "On approved, call checkout again — include nothing extra, the approval is bound server-side. " +
-              "On denied, the human declined: report that and stop. Do not retry the approval.",
-            statements: statementCodes,
-            request_id: start.request_id,
-            pending_order: { total: order.total, item_count: order.items.reduce((n, i) => n + i.quantity, 0) },
-          };
+            {
+              status: ucpEscalationStatus(),
+              // UCP: requires_buyer_review — the human must approve via a
+              // trusted surface; here that surface is the CIBA push (the
+              // ceremony is the trusted deterministic UI — no continue_url
+              // handoff, which a headless tab could not service).
+              messages: [ucpMessage("hitl_required", "requires_buyer_review",
+                `Human approval of this transaction ($${order.total.toFixed(2)}) is required. An approval request was pushed to ${email}'s device.`)],
+              checkout: ucpCheckoutSnapshot("requires_escalation"),
+            }
+          );
         }
 
         const isBroker = (sessionStorage.getItem("agent_auth_mode") || "browser") === "broker";
@@ -1420,27 +1511,35 @@ function checkoutHandlerAgent(args) {
             registerTool("auth_status", AUTH_STATUS_DESCRIPTOR, authStatusHandler);
           }
 
-          return {
-            challenge: "STEP_UP_REQUIRED",
-            transport: "ciba",
-            step_up_code: stepUpCode || undefined,
-            // Operator-facing facts — see the HITL_REQUIRED challenge note.
-            approval_request: {
-              sent_to: email,
-              reference: stepUpCode || null,
-              amount: order.total,
-              expires_in_seconds: start.expires_in ?? 120,
+          return withUcp(
+            {
+              challenge: "STEP_UP_REQUIRED",
+              transport: "ciba",
+              step_up_code: stepUpCode || undefined,
+              // Operator-facing facts — see the HITL_REQUIRED challenge note.
+              approval_request: {
+                sent_to: email,
+                reference: stepUpCode || null,
+                amount: order.total,
+                expires_in_seconds: start.expires_in ?? 120,
+              },
+              detail:
+                "The checkout requires step-up verification. " +
+                `A verification request (reference ${stepUpCode || "n/a"}) has been sent to ${email}'s device — ` +
+                "RELAY THIS to the person: they should check their device and approve it. " +
+                `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved; ` +
+                "the session is then re-established with a fresh authentication and the cart is restored — call checkout again to place the order.",
+              statements: statementCodes,
+              request_id: start.request_id,
+              pending_order: { total: order.total, item_count: order.items.reduce((n, i) => n + i.quantity, 0) },
             },
-            detail:
-              "The checkout requires step-up verification. " +
-              `A verification request (reference ${stepUpCode || "n/a"}) has been sent to ${email}'s device — ` +
-              "RELAY THIS to the person: they should check their device and approve it. " +
-              `Poll auth_status { request_id: "${start.request_id}" } (respecting retry_after) until it returns approved; ` +
-              "the session is then re-established with a fresh authentication and the cart is restored — call checkout again to place the order.",
-            statements: statementCodes,
-            request_id: start.request_id,
-            pending_order: { total: order.total, item_count: order.items.reduce((n, i) => n + i.quantity, 0) },
-          };
+            {
+              status: ucpEscalationStatus(),
+              messages: [ucpMessage("step_up_required", "requires_buyer_review",
+                `Step-up verification is required before this checkout can complete. A verification request was pushed to ${email}'s device.`)],
+              checkout: ucpCheckoutSnapshot("requires_escalation"),
+            }
+          );
         }
 
         // ── OOB redirect step-up (companion / human-shared tab) ────
@@ -1478,10 +1577,22 @@ function checkoutHandlerAgent(args) {
       showOrderSuccess(finalResult.order ?? order);
       cart = {};
       renderCart();
-      return {
-        ...finalResult,
-        note: "Order placed. The user was prompted by the host before this tool ran (consequentialHint).",
-      };
+      return withUcp(
+        {
+          ...finalResult,
+          note: "Order placed. The user was prompted by the host before this tool ran (consequentialHint).",
+        },
+        {
+          status: "completed",
+          checkout: {
+            ...ucpCheckoutSnapshot("completed"),
+            order: {
+              id: finalResult.order?.order_id ?? order.order_id,
+              total: finalResult.order?.total ?? order.total,
+            },
+          },
+        }
+      );
     })();
 }
 
@@ -1605,7 +1716,19 @@ async function checkoutHandlerHuman(args, executeOptions) {
     cart = {};
     renderCart();
 
-    return finalResult;
+    return withUcp(
+      { ...finalResult },
+      {
+        status: "completed",
+        checkout: {
+          ...ucpCheckoutSnapshot("completed"),
+          order: {
+            id: finalResult.order?.order_id ?? userDecision.order.order_id,
+            total: finalResult.order?.total ?? userDecision.order.total,
+          },
+        },
+      }
+    );
 }
 
 

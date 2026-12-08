@@ -38,6 +38,16 @@ it. Sign in with the tools instead.
 
 ## Notes
 
+- **Cart and checkout tool responses carry the UCP envelope**
+  (Universal Commerce Protocol, ucp.dev): a `ucp` object
+  ({version, status, capabilities}) plus a `checkout` object
+  ({id, status, currency, line_items, totals}). Checkout statuses:
+  `incomplete` (cart ops), `requires_escalation` (human approval or
+  step-up needed — the `messages[]` entry carries severity
+  `requires_buyer_review` and the challenge fields explain the
+  mechanism), `completed` (order placed), or `error` (hard policy deny,
+  severity `unrecoverable`). Escalation here is a CIBA push to the
+  person's device rather than a `continue_url` handoff.
 - Tool descriptions are the routing contract: `ciba_login` is the default
   sign-in; `login` only on explicit user confirmation of a watched tab.
 - The checkout policy (PingOne Authorize) may require human approval
@@ -48,3 +58,5 @@ it. Sign in with the tools instead.
   cannot act on a request they don't know the meaning of.
 - Browsers without native WebMCP support: this page vendors the W3C
   polyfill, so `document.modelContext` exists in any secure context.
+- Capability profile: `/.well-known/ucp` advertises the checkout and cart
+  capabilities with this page's WebMCP tools as the transport.
