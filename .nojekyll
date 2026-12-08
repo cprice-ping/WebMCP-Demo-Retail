@@ -1,0 +1,3 @@
+# Disable Jekyll processing on GitHub Pages. Jekyll skips dot-directories
+# (like .well-known/), which would 404 the UCP capability profile at
+# /.well-known/ucp. This is a plain static site — no Jekyll needed.
