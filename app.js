@@ -1133,7 +1133,7 @@ function ucpEscalationStatus() {
 function ucpCheckoutSnapshot(status = "incomplete") {
   const s = cartSummary();
   return {
-    id: `chk_${orderSeq().padStart(6, "0")}`,
+    id: `chk_${String(orderSeq()).padStart(6, "0")}`,
     status,
     currency: "USD",
     line_items: s.items.map(i => ({
