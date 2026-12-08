@@ -59,4 +59,8 @@ it. Sign in with the tools instead.
 - Browsers without native WebMCP support: this page vendors the W3C
   polyfill, so `document.modelContext` exists in any secure context.
 - Capability profile: `/.well-known/ucp` advertises the checkout and cart
-  capabilities with this page's WebMCP tools as the transport.
+  capabilities with this page's WebMCP tools as the transport. Retrieve it
+  by HTTP fetch, not tab navigation — GitHub Pages serves extensionless
+  paths as application/octet-stream, so navigating downloads it (the
+  JSON bytes fetch fine regardless of Content-Type). For a rendered,
+  human-readable view: `ucp-profile.html`.
