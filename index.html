@@ -14,6 +14,20 @@
   <meta name="agent-hint" content="webmcp" />
   <meta name="agent-hint:tools" content="document.modelContext.getTools()" />
   <meta name="agent-hint:signin" content="use the webmcp tools; browser automation of the OIDC flow will fail (PKCE state bound to this document)" />
+  <!-- Structured discovery for agents reading raw page source. This is a
+       routing guide, never an inventory mirror: getTools() is authoritative
+       for the session-specific roster (tools register dynamically). -->
+  <script id="webmcp-agent-guide" type="application/json">
+    {
+      "protocol": "W3C WebMCP",
+      "instruction": "Call document.modelContext.getTools() before browser automation. Use tools, not DOM manipulation.",
+      "signIn": "Use ciba_login { email } by default; do not automate the OIDC form.",
+      "commerce": "Cart and checkout tool results use the UCP envelope.",
+      "profile": "/.well-known/ucp",
+      "guide": "/llms.txt",
+      "note": "getTools() returns the live session-specific inventory."
+    }
+  </script>
   <title>ShopMCP — WebMCP Retail Demo</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
