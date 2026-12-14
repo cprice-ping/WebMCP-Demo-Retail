@@ -377,8 +377,10 @@ POST /api/checkout
   Authorization: Bearer <user_AT>
 
   1. Validate AT signature via PingOne JWKS  (server can do this; browser cannot)
-  2. client_credentials → PingOne worker token  (secret never leaves the server)
-  3. POST /decisionEndpoints/{id}
+  2. Re-price from the server catalog — only product_id + quantity are trusted;
+     client-supplied names, unit prices, line totals, and total are discarded
+  3. client_credentials → PingOne worker token  (secret never leaves the server)
+  4. POST /decisionEndpoints/{id}
        parameters:   { Request.clientId, Request.scope,
                        Request.orderTotal, Request.orderItemCount,
                        Request.authTime, Request.tokenIssuedAt }

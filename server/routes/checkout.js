@@ -12,6 +12,7 @@ import { randomUUID } from "crypto";
 import { validateAccessToken } from "../lib/token.js";
 import { requestDecision, agentIdentityParameters } from "../lib/pingone-az.js";
 import { stashStepUpContext, consumeApproval } from "../lib/stepup-store.js";
+import { priceOrder } from "../lib/pricing.js";
 
 const router = Router();
 
@@ -20,31 +21,16 @@ function maskSubject(sub) {
   return `${sub.slice(0, 8)}…(${sub.length})`;
 }
 
-function normalizeCheckoutRequest(body = {}) {
+export function normalizeCheckoutRequest(body = {}) {
   const { items, total, otpCode, deviceAuthenticationId, verifyTransactionId, signalsPayload, approvalCode } = body ?? {};
 
-  if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
-    return { error: "Cart is empty or items is invalid (1-100 items required)." };
-  }
-
-  const normalizedItems = [];
-  for (const item of items) {
-    if (!item || typeof item !== "object") {
-      return { error: "Each item must be an object." };
-    }
-    const qty = Number(item.quantity ?? 0);
-    const lineTotal = Number(item.line_total ?? 0);
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(lineTotal) || lineTotal < 0) {
-      return { error: "Each item must include valid quantity and line_total values." };
-    }
-    normalizedItems.push(item);
-  }
-
-  const computedTotal = normalizedItems.reduce((sum, i) => sum + Number(i.line_total ?? 0), 0);
-  const finalTotal = total === undefined ? computedTotal : Number(total);
-  if (!Number.isFinite(finalTotal) || finalTotal <= 0 || finalTotal > 1_000_000) {
-    return { error: "Total must be a positive number less than 1,000,000." };
-  }
+  // Client-supplied name, unit_price, line_total, and total are deliberately
+  // ignored. The catalog is the sole pricing authority; only product IDs and
+  // quantities influence the order's value.
+  const priced = priceOrder(items);
+  if (priced.error) return { error: priced.error };
+  const normalizedItems = priced.items;
+  const finalTotal = priced.total;
 
   const cleanOtp = otpCode == null ? undefined : String(otpCode).trim();
   if (cleanOtp !== undefined && !/^\d{4,8}$/.test(cleanOtp)) {

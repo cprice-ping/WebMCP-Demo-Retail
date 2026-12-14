@@ -1,12 +1,13 @@
 {
   "name": "shopmcp-api",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "description": "ShopMCP API — products, checkout, PingOne Authorize decisions",
   "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
